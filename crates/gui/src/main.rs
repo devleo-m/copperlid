@@ -13,7 +13,9 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [arg] if arg == "--help" || arg == "-h" => {
-            println!("Copperlid desktop — Understand your machine.\n\nUsage: copperlid-gui [--help | --version]\nNative collection: Linux. Close the window to exit.");
+            println!(
+                "Copperlid desktop — Understand your machine.\n\nUsage: copperlid-gui [--help | --version]\nNative collection: Linux. Close the window to exit."
+            );
             return ExitCode::SUCCESS;
         }
         [arg] if arg == "--version" || arg == "-V" => {

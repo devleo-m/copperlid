@@ -11,7 +11,7 @@
 
 Copperlid is an open-source educational system monitoring tool being built in Rust. Its goal is to help people understand how operating systems expose information about their computers, how metrics are calculated, and what those metrics mean.
 
-> **Early development (pre-alpha).** The first Linux command-line prototype was validated. The Linux hardware inventory passed local and CI validation and is integrated into `development`. BM-003 finite CPU and memory sampling was validated and integrated into `development`. BM-004 storage and network measurements were integrated and passed CI and local functional checks. BM-005 process listing and tree are validated and integrated. BM-006 reusable sampling engine and shared presentation passed CI and are integrated. BM-007 introduces an interactive terminal dashboard; validation is pending. The project is not a finished monitoring application and has no installable release yet.
+> **Early development (pre-alpha).** The first Linux command-line prototype was validated. The Linux hardware inventory passed local and CI validation and is integrated into `development`. BM-003 finite CPU and memory sampling was validated and integrated into `development`. BM-004 storage and network measurements were integrated and passed CI and local functional checks. BM-005 process listing and tree are validated and integrated. BM-006 reusable sampling engine and shared presentation passed CI and are integrated. BM-007 terminal dashboard is functionally validated and integrated. BM-008 introduces a native desktop prototype; validation is pending. The project is not a finished monitoring application and has no installable release yet.
 
 ## Current progress
 
@@ -24,8 +24,9 @@ Copperlid is an open-source educational system monitoring tool being built in Ru
 | BM-004 — Storage and network | Integrated; local functional checks and Linux/Windows CI passed; independent disk-rate comparison pending |
 | BM-005 — Processes | Completed; 60 local tests, native comparison, tree query and Linux/Windows CI passed |
 | BM-006 — Engine and CLI | Completed; 68 tests per platform, Linux/Windows CI and integration passed |
-| BM-007 — TUI | Implementation prepared; terminal and CI validation pending |
-| BM-008–BM-014 | Planned |
+| BM-007 — TUI | Functional prototype validated; visual refinement pending before release |
+| BM-008 — GUI | Implementation prepared; build, UI and CI validation pending |
+| BM-009–BM-014 | Planned |
 
 ### What works today
 
@@ -75,7 +76,7 @@ Copperlid is an open-source educational system monitoring tool being built in Ru
 - Filesystem capacity remains an explicit `volumes` query, not part of the periodic worker. Process list sorting and text formatting are reusable in the presentation crate. Worker cancellation wakes interval waits; an in-progress native read must return before shutdown completes.
 - `serde_json` is pinned for standards-compliant JSON encoding; Cargo updates the lockfile. No desktop GUI dependency or runtime service.
 
-### BM-007 TUI (implementation prepared)
+### BM-007 TUI (functional prototype validated)
 
 - Run `copperlid tui` in an interactive Linux terminal (minimum 60 columns by 16 rows). It continues until explicitly closed; other commands remain finite.
 - Seven views: overview, CPU, memory, storage I/O, network, processes and process tree. Overview includes up to 120 historical CPU/RAM/swap points; a dot represents unavailable data, not zero. Process CPU is 100% per logical CPU.
@@ -83,19 +84,26 @@ Copperlid is an open-source educational system monitoring tool being built in Ru
 - No native reads on the render thread. Disk I/O is per device and network traffic is per interface; overlapping devices/interfaces are not summed. Filesystem capacity remains an explicit `volumes` command outside the dashboard. Mount filtering and volume display improvements remain open for later visual work.
 - Ratatui 0.29.0 and Crossterm 0.28.1 are pinned for a matching terminal backend. No mouse capture, process modification, network service or persisted history. The terminal guard attempts to restore raw mode, the alternate screen and cursor on ordinary exits, errors and unwinding. Forced termination or a broken terminal cannot guarantee restoration.
 
+### BM-008 desktop GUI (implementation prepared)
+
+- Run `copperlid-gui` on a Linux desktop; `--help` and `--version` require no display. Separate GUI binary using eframe/egui 0.31.1 and the Glow (OpenGL) backend; no browser or web server. Windows builds and headless tests are expected, not native Windows monitoring.
+- Seven pages, sidebar navigation, light/dark themes, compact byte units, time-scaled CPU/RAM/swap charts with missing-data gaps, per-device I/O, per-interface traffic and process search/sort/pagination. Selection uses PID and start ticks; no process modification. Standard keyboard-focusable controls are provided; screen-reader support and comprehensive accessibility evaluation are not yet validated.
+- Display pause freezes the frame/history, not the worker. Storage offers an explicit on-demand volume refresh on a second worker, with read-only images and memory filesystems hidden by default. Refresh age is the time since the UI received the result, not an atomic timestamp for every mount. No aggregate disk or network totals are inferred.
+- The desktop uses a 250 ms UI polling interval and nominal one-second sampling. Slow reads may delay shutdown; the sampling and volume threads are joined, not abandoned. The volume view remains independent of display pause. No theme persistence, automated export, telemetry, paid services or new collector. Performance and appearance must be reviewed on a real display.
+
 ### Validation evidence
 
 | Environment | Verified behavior |
 | --- | --- |
 | Ubuntu 24.04.5 LTS (x86-64) | 19 tests passed, formatting and Clippy passed, release build and CLI executed; inventory compared with `lscpu`, `lscpu -C`, `free -h`, `lsblk`, `uname -r` and `/etc/os-release` |
-| Ubuntu 24.04 (BM-001–BM-006 CI) | Formatting, Clippy, tests, release build and CLI version smoke test passed |
-| Windows Server 2025 (BM-001–BM-006 CI) | Formatting, Clippy, tests, release build and CLI version smoke test passed; native collection remains unsupported |
+| Ubuntu 24.04 (BM-001–BM-007 CI) | Formatting, Clippy, tests, release build and CLI version smoke test passed |
+| Windows Server 2025 (BM-001–BM-007 CI) | Formatting, Clippy, tests, release build and CLI version smoke test passed; native collection remains unsupported |
 
-CI evidence for BM-001: [master, commit `c9ad818`](https://github.com/devleo-m/copperlid/actions/runs/49057570504) and [development, commit `ed733df`](https://github.com/devleo-m/copperlid/actions/runs/49059581640). BM-002 local validation was reported for the changes published in [commit `90d33ab`](https://github.com/devleo-m/copperlid/commit/90d33abcb88023e1160321ed1ffdc68815c927fb). BM-002 integration and both CI runs passed: [PR #2](https://github.com/devleo-m/copperlid/pull/2), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49062543208) and [development CI, `18299c9`](https://github.com/devleo-m/copperlid/actions/runs/49062632552). BM-003 native output was consistent with `vmstat 1 4` and `free -b` across different observation times; three samples completed and the command exited. [PR #3](https://github.com/devleo-m/copperlid/pull/3), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49063903822) and [development CI, `e608d2e`](https://github.com/devleo-m/copperlid/actions/runs/49064297591) passed on both platforms. BM-004 was functionally exercised on Ubuntu: filesystem capacities matched `df -B1 -l` within one 4096-byte allocation change, interface inventory and byte counters were consistent with `ip -s link`, and three disk/network samples completed. [PR #4](https://github.com/devleo-m/copperlid/pull/4), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49065830453) and [development CI, `49ef7f5`](https://github.com/devleo-m/copperlid/actions/runs/49065903437) passed on Linux and Windows. Independent disk-rate comparison and formal dependency/license notice review remain open. BM-005 passed 60 local tests, formatting, Clippy, release build, process comparisons against `ps` and a finite tree query. PID/PPID/UID/state matched; RSS and age were consistent across separate observations. [PR #5](https://github.com/devleo-m/copperlid/pull/5), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49067620312) and [development CI, `e94a2eb`](https://github.com/devleo-m/copperlid/actions/runs/49067696787) passed on Linux and Windows. BM-006 passed 68 tests on each of Linux and Windows in PR and development CI; local validation was reported successful. [PR #6](https://github.com/devleo-m/copperlid/pull/6), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49070096193) and [development CI, `46b44e0`](https://github.com/devleo-m/copperlid/actions/runs/49070199885). BM-007 terminal dashboard implementation is prepared; validation is pending.
+CI evidence for BM-001: [master, commit `c9ad818`](https://github.com/devleo-m/copperlid/actions/runs/49057570504) and [development, commit `ed733df`](https://github.com/devleo-m/copperlid/actions/runs/49059581640). BM-002 local validation was reported for the changes published in [commit `90d33ab`](https://github.com/devleo-m/copperlid/commit/90d33abcb88023e1160321ed1ffdc68815c927fb). BM-002 integration and both CI runs passed: [PR #2](https://github.com/devleo-m/copperlid/pull/2), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49062543208) and [development CI, `18299c9`](https://github.com/devleo-m/copperlid/actions/runs/49062632552). BM-003 native output was consistent with `vmstat 1 4` and `free -b` across different observation times; three samples completed and the command exited. [PR #3](https://github.com/devleo-m/copperlid/pull/3), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49063903822) and [development CI, `e608d2e`](https://github.com/devleo-m/copperlid/actions/runs/49064297591) passed on both platforms. BM-004 was functionally exercised on Ubuntu: filesystem capacities matched `df -B1 -l` within one 4096-byte allocation change, interface inventory and byte counters were consistent with `ip -s link`, and three disk/network samples completed. [PR #4](https://github.com/devleo-m/copperlid/pull/4), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49065830453) and [development CI, `49ef7f5`](https://github.com/devleo-m/copperlid/actions/runs/49065903437) passed on Linux and Windows. Independent disk-rate comparison and formal dependency/license notice review remain open. BM-005 passed 60 local tests, formatting, Clippy, release build, process comparisons against `ps` and a finite tree query. PID/PPID/UID/state matched; RSS and age were consistent across separate observations. [PR #5](https://github.com/devleo-m/copperlid/pull/5), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49067620312) and [development CI, `e94a2eb`](https://github.com/devleo-m/copperlid/actions/runs/49067696787) passed on Linux and Windows. BM-006 passed 68 tests on each of Linux and Windows in PR and development CI; local validation was reported successful. [PR #6](https://github.com/devleo-m/copperlid/pull/6), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49070096193) and [development CI, `46b44e0`](https://github.com/devleo-m/copperlid/actions/runs/49070199885). BM-007 passed 74 tests on each platform in PR CI, with successful post-merge Linux/Windows CI; the maintainer reported successful local tests and accepted the functional terminal prototype. [PR #7](https://github.com/devleo-m/copperlid/pull/7), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49073931187), [development CI, `48c05b1`](https://github.com/devleo-m/copperlid/actions/runs/49074145285). Visual refinement remains open before release (proposed BM-007-R1). BM-008 results are pending.
 
 ## Run the current prototype
 
-Install [Rust with rustup](https://rustup.rs/) and the native linker for your platform. On Ubuntu, install `build-essential` if necessary. The repository pins Rust 1.100.1 and the required components.
+Install [Rust with rustup](https://rustup.rs/) and the native linker for your platform. On Ubuntu, install `build-essential`, `pkg-config`, `libgl1-mesa-dev`, `libegl1-mesa-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libxcursor-dev`, `libxi-dev` and `libxrandr-dev` for desktop builds. A working Wayland or X11 session and OpenGL driver are required for the GUI. The repository pins Rust 1.100.1 and the required components.
 
 ```sh
 git clone --branch development https://github.com/devleo-m/copperlid.git
@@ -109,9 +117,10 @@ cargo run --locked -p copperlid-cli -- processes memory
 cargo run --locked -p copperlid-cli -- tree
 cargo run --locked -p copperlid-cli -- monitor 2 --json
 cargo run --locked -p copperlid-cli -- tui
+cargo run --locked -p copperlid-gui --release
 ```
 
-The `info`, `sample`, `volumes`, `processes`, `tree`, `monitor` and `tui` commands currently require Linux. The TUI requires a real interactive terminal; press `q` or Ctrl+C to exit. The BM-007 implementation requires the updated Cargo lockfile. On Windows, help and version are supported, but native collection commands report that native collection is unsupported. Available parallelism is an estimate for the current process, not a count of physical CPU cores. Physical memory is the kernel's reported usable memory, not necessarily installed DIMM capacity.
+The `info`, `sample`, `volumes`, `processes`, `tree`, `monitor` and `tui` commands currently require Linux. The TUI requires a real interactive terminal; press `q` or Ctrl+C to exit. The workspace includes a separate desktop binary; graphical collection remains Linux-only. On Windows, help and version are supported, but native collection commands report that native collection is unsupported. Available parallelism is an estimate for the current process, not a count of physical CPU cores. Physical memory is the kernel's reported usable memory, not necessarily installed DIMM capacity.
 
 ### Understand the output
 
@@ -123,7 +132,7 @@ The following features remain goals beyond the Linux inventory and initial sampl
 
 - Further improvements to interactive monitoring, broader storage/network support and further platform inventory.
 - Richer process search, filters, views and history visualization.
-- Native desktop GUI sharing the same monitoring core as the TUI.
+- Native desktop GUI polish, accessibility evaluation and platform parity, sharing the same monitoring core as the TUI.
 - Explicit local JSON/CSV exports and educational explanations in English, Portuguese and Spanish.
 - Native Linux and Windows x86-64 support.
 
@@ -139,10 +148,11 @@ crates/
 ├── collectors/  # Native Linux and fake collectors
 ├── engine/      # Sampling worker, immutable frames, bounded history
 ├── presentation/# Shared text, process ordering and JSON Lines
-└── cli/         # Command-line executable
+├── cli/         # CLI and TUI
+└── gui/         # Native desktop executable
 ```
 
-The engine and presentation crates were introduced in BM-006. The BM-007 terminal dashboard lives in the CLI crate; BM-008 will introduce the separate desktop GUI.
+The engine and presentation crates were introduced in BM-006. The BM-007 terminal dashboard lives in the CLI crate; BM-008 introduces the separate desktop GUI.
 
 See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for engineering decisions and [ROADMAP.md](ROADMAP.md) for the full milestone plan.
 
@@ -159,7 +169,7 @@ New work starts from `development` and is integrated through reviewed pull reque
 
 ## Next milestone
 
-Validate BM-007 locally and in Linux/Windows CI, integrate it into `development`, then start BM-008: desktop GUI.
+Validate BM-008 on Linux desktop and in Linux/Windows CI, integrate it into `development`, then start BM-009: export and localization. Refine the TUI design before release.
 
 ## License
 
