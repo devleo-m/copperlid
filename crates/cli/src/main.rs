@@ -3,12 +3,12 @@
 #![forbid(unsafe_code)]
 
 mod io_view;
-mod sample;
 mod process_view;
+mod sample;
 
 use copperlid_collectors::NativeCollector;
-use copperlid_core::{io_metrics::VolumeCollector, metrics::MetricsCollector};
 use copperlid_core::{SystemCollector, SystemInfo, processes::ProcessCollector};
+use copperlid_core::{io_metrics::VolumeCollector, metrics::MetricsCollector};
 use std::io::{self, Write};
 use std::{env, ffi::OsStr, process::ExitCode};
 
@@ -33,12 +33,23 @@ fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
         [arg] if arg == OsStr::new("info") => Ok(Command::Info),
         [arg] if arg == OsStr::new("volumes") => Ok(Command::Volumes),
         [arg] if arg == OsStr::new("tree") => Ok(Command::Tree),
-        [arg] if arg == OsStr::new("processes") => Ok(Command::Processes(process_view::Sort::Cpu, None)),
-        [arg, sort] if arg == OsStr::new("processes") => sort.to_str().and_then(process_view::Sort::parse)
-            .map(|sort| Command::Processes(sort, None)).ok_or("invalid process sort; use --help"),
+        [arg] if arg == OsStr::new("processes") => {
+            Ok(Command::Processes(process_view::Sort::Cpu, None))
+        }
+        [arg, sort] if arg == OsStr::new("processes") => sort
+            .to_str()
+            .and_then(process_view::Sort::parse)
+            .map(|sort| Command::Processes(sort, None))
+            .ok_or("invalid process sort; use --help"),
         [arg, sort, query] if arg == OsStr::new("processes") => {
-            let sort = sort.to_str().and_then(process_view::Sort::parse).ok_or("invalid process sort; use --help")?;
-            let query = query.to_str().filter(|q| !q.is_empty()).ok_or("invalid process query; use --help")?;
+            let sort = sort
+                .to_str()
+                .and_then(process_view::Sort::parse)
+                .ok_or("invalid process sort; use --help")?;
+            let query = query
+                .to_str()
+                .filter(|q| !q.is_empty())
+                .ok_or("invalid process query; use --help")?;
             Ok(Command::Processes(sort, Some(query.to_owned())))
         }
         [arg] if arg == OsStr::new("sample") => Ok(Command::Sample(1)),
@@ -96,17 +107,53 @@ fn write_info(out: &mut impl Write, info: &SystemInfo) -> io::Result<()> {
     writeln!(out, "Copperlid — Understand your machine.")?;
     writeln!(out, "\nSYSTEM")?;
     writeln!(out, "Operating system:       {}", safe_text(Some(&info.os)))?;
-    writeln!(out, "Architecture:           {}", safe_text(Some(&info.architecture)))?;
-    writeln!(out, "Distribution:           {}", safe_text(info.distribution.as_deref()))?;
-    writeln!(out, "Kernel release:         {}", safe_text(info.kernel_release.as_deref()))?;
+    writeln!(
+        out,
+        "Architecture:           {}",
+        safe_text(Some(&info.architecture))
+    )?;
+    writeln!(
+        out,
+        "Distribution:           {}",
+        safe_text(info.distribution.as_deref())
+    )?;
+    writeln!(
+        out,
+        "Kernel release:         {}",
+        safe_text(info.kernel_release.as_deref())
+    )?;
 
     writeln!(out, "\nCPU")?;
-    writeln!(out, "Vendor:                 {}", safe_text(info.cpu.vendor.as_deref()))?;
-    writeln!(out, "Model:                  {}", safe_text(info.cpu.model.as_deref()))?;
-    writeln!(out, "Logical CPUs (reported): {}", format_number(info.cpu.logical_cpus))?;
-    writeln!(out, "Physical cores (reported): {}", format_number(info.cpu.physical_cores))?;
-    writeln!(out, "CPU packages (reported): {}", format_number(info.cpu.packages))?;
-    writeln!(out, "Available parallelism:  {}", format_number(info.available_parallelism))?;
+    writeln!(
+        out,
+        "Vendor:                 {}",
+        safe_text(info.cpu.vendor.as_deref())
+    )?;
+    writeln!(
+        out,
+        "Model:                  {}",
+        safe_text(info.cpu.model.as_deref())
+    )?;
+    writeln!(
+        out,
+        "Logical CPUs (reported): {}",
+        format_number(info.cpu.logical_cpus)
+    )?;
+    writeln!(
+        out,
+        "Physical cores (reported): {}",
+        format_number(info.cpu.physical_cores)
+    )?;
+    writeln!(
+        out,
+        "CPU packages (reported): {}",
+        format_number(info.cpu.packages)
+    )?;
+    writeln!(
+        out,
+        "Available parallelism:  {}",
+        format_number(info.available_parallelism)
+    )?;
     let frequency = info.cpu.max_frequency_khz.map_or_else(
         || "Unavailable".into(),
         |khz| format!("{:.2} GHz ({khz} kHz)", khz as f64 / 1_000_000.0),
@@ -115,18 +162,40 @@ fn write_info(out: &mut impl Write, info: &SystemInfo) -> io::Result<()> {
     match &info.cpu.caches {
         Some(caches) => {
             for cache in caches {
-                writeln!(out, "L{} {} cache: {} ({} instances)", cache.level,
-                    safe_text(Some(&cache.kind)), format_cache(cache.total_bytes), cache.instances)?;
+                writeln!(
+                    out,
+                    "L{} {} cache: {} ({} instances)",
+                    cache.level,
+                    safe_text(Some(&cache.kind)),
+                    format_cache(cache.total_bytes),
+                    cache.instances
+                )?;
             }
         }
         None => writeln!(out, "CPU caches:             Unavailable")?,
     }
 
     writeln!(out, "\nMEMORY")?;
-    writeln!(out, "Total physical memory:  {}", format_bytes(info.memory.total_bytes))?;
-    writeln!(out, "Available memory:       {}", format_bytes(info.memory.available_bytes))?;
-    writeln!(out, "Total swap:             {}", format_bytes(info.memory.swap_total_bytes))?;
-    writeln!(out, "Free swap:              {}", format_bytes(info.memory.swap_free_bytes))?;
+    writeln!(
+        out,
+        "Total physical memory:  {}",
+        format_bytes(info.memory.total_bytes)
+    )?;
+    writeln!(
+        out,
+        "Available memory:       {}",
+        format_bytes(info.memory.available_bytes)
+    )?;
+    writeln!(
+        out,
+        "Total swap:             {}",
+        format_bytes(info.memory.swap_total_bytes)
+    )?;
+    writeln!(
+        out,
+        "Free swap:              {}",
+        format_bytes(info.memory.swap_free_bytes)
+    )?;
 
     writeln!(out, "\nBLOCK DEVICES (capacity, not filesystem usage)")?;
     match &info.block_devices {
@@ -134,9 +203,14 @@ fn write_info(out: &mut impl Write, info: &SystemInfo) -> io::Result<()> {
         Some(devices) if devices.is_empty() => writeln!(out, "No matching devices")?,
         Some(devices) => {
             for device in devices {
-                writeln!(out, "{}: {} | rotational: {} | removable: {}",
-                    safe_text(Some(&device.name)), format_bytes(device.size_bytes),
-                    format_flag(device.rotational), format_flag(device.removable))?;
+                writeln!(
+                    out,
+                    "{}: {} | rotational: {} | removable: {}",
+                    safe_text(Some(&device.name)),
+                    format_bytes(device.size_bytes),
+                    format_flag(device.rotational),
+                    format_flag(device.removable)
+                )?;
             }
         }
     }
@@ -225,7 +299,10 @@ mod tests {
 
     #[test]
     fn sanitizes_terminal_text() {
-        assert_eq!(safe_text(Some("test\x1b[31m\n")), "test\u{fffd}[31m\u{fffd}");
+        assert_eq!(
+            safe_text(Some("test\x1b[31m\n")),
+            "test\u{fffd}[31m\u{fffd}"
+        );
         assert_eq!(safe_text(Some("normal")), "normal");
         assert_eq!(safe_text(None), "Unavailable");
     }

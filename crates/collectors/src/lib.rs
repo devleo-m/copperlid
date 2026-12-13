@@ -48,9 +48,16 @@ impl MetricsCollector for NativeCollector {
 impl copperlid_core::io_metrics::VolumeCollector for NativeCollector {
     fn collect_volumes(&self) -> io::Result<Vec<copperlid_core::io_metrics::VolumeInfo>> {
         #[cfg(target_os = "linux")]
-        { linux::volumes::collect() }
+        {
+            linux::volumes::collect()
+        }
         #[cfg(not(target_os = "linux"))]
-        { Err(io::Error::new(io::ErrorKind::Unsupported, "native volume collection is currently supported only on Linux")) }
+        {
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "native volume collection is currently supported only on Linux",
+            ))
+        }
     }
 }
 
@@ -62,7 +69,10 @@ impl copperlid_core::processes::ProcessCollector for NativeCollector {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            Err(io::Error::new(io::ErrorKind::Unsupported, "native process collection is currently supported only on Linux"))
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "native process collection is currently supported only on Linux",
+            ))
         }
     }
 }

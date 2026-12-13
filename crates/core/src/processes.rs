@@ -1,6 +1,10 @@
 //! Process identity, sampling and parent relationships.
 
-use std::{collections::{BTreeMap, BTreeSet}, io, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+    time::Instant,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ProcessIdentity {
@@ -27,7 +31,10 @@ impl ProcessInfo {
         if self.identity != old.identity || ticks_per_second == 0 {
             return None;
         }
-        let elapsed = self.observed_at.checked_duration_since(old.observed_at)?.as_secs_f64();
+        let elapsed = self
+            .observed_at
+            .checked_duration_since(old.observed_at)?
+            .as_secs_f64();
         if elapsed == 0.0 {
             return None;
         }
@@ -55,9 +62,11 @@ pub fn tree_order(processes: &BTreeMap<u32, ProcessInfo>) -> Vec<(u32, usize)> {
     let mut roots = Vec::new();
     for (&pid, process) in processes {
         let parent = process.parent_pid;
-        if parent != pid && processes.get(&parent).is_some_and(|p| {
-            p.identity.start_ticks <= process.identity.start_ticks
-        }) {
+        if parent != pid
+            && processes
+                .get(&parent)
+                .is_some_and(|p| p.identity.start_ticks <= process.identity.start_ticks)
+        {
             children.entry(parent).or_default().push(pid);
         } else {
             roots.push(pid);
@@ -87,9 +96,15 @@ mod tests {
 
     fn process(pid: u32, parent_pid: u32, start_ticks: u64) -> ProcessInfo {
         ProcessInfo {
-            identity: ProcessIdentity { pid, start_ticks }, parent_pid,
-            name: "fixture".into(), state: 'S', real_uid: Some(1000), resident_bytes: Some(0),
-            age_seconds: Some(1.0), cpu_ticks: 10, observed_at: Instant::now(),
+            identity: ProcessIdentity { pid, start_ticks },
+            parent_pid,
+            name: "fixture".into(),
+            state: 'S',
+            real_uid: Some(1000),
+            resident_bytes: Some(0),
+            age_seconds: Some(1.0),
+            cpu_ticks: 10,
+            observed_at: Instant::now(),
         }
     }
 
@@ -120,20 +135,30 @@ mod tests {
     #[test]
     fn orders_tree_with_orphans_and_newer_parents() {
         let processes = BTreeMap::from([
-            (1, process(1, 0, 1)), (2, process(2, 1, 2)),
-            (3, process(3, 2, 3)), (4, process(4, 99, 1)),
+            (1, process(1, 0, 1)),
+            (2, process(2, 1, 2)),
+            (3, process(3, 2, 3)),
+            (4, process(4, 99, 1)),
             (5, process(5, 3, 1)),
         ]);
-        assert_eq!(tree_order(&processes), vec![(1,0),(2,1),(3,2),(4,0),(5,0)]);
+        assert_eq!(
+            tree_order(&processes),
+            vec![(1, 0), (2, 1), (3, 2), (4, 0), (5, 0)]
+        );
     }
 
     #[test]
     fn cycles_and_self_parent_do_not_loop() {
         let processes = BTreeMap::from([
-            (1, process(1, 2, 1)), (2, process(2, 1, 1)), (3, process(3, 3, 1)),
+            (1, process(1, 2, 1)),
+            (2, process(2, 1, 1)),
+            (3, process(3, 3, 1)),
         ]);
         let order = tree_order(&processes);
         assert_eq!(order.len(), 3);
-        assert_eq!(order.iter().map(|(pid, _)| *pid).collect::<BTreeSet<_>>(), BTreeSet::from([1,2,3]));
+        assert_eq!(
+            order.iter().map(|(pid, _)| *pid).collect::<BTreeSet<_>>(),
+            BTreeSet::from([1, 2, 3])
+        );
     }
 }

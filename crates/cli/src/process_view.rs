@@ -1,7 +1,12 @@
 //! Finite process listing and best-effort parent tree.
 
 use copperlid_core::processes::{ProcessCollector, ProcessInfo, ProcessSnapshot, tree_order};
-use std::{cmp::Ordering, io::{self, Write}, thread, time::Duration};
+use std::{
+    cmp::Ordering,
+    io::{self, Write},
+    thread,
+    time::Duration,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Sort {
@@ -30,11 +35,18 @@ fn descending<T>(a: Option<T>, b: Option<T>, cmp: impl FnOnce(T, T) -> Ordering)
     }
 }
 
-fn cpu_usage(process: &ProcessInfo, old: &ProcessSnapshot, current: &ProcessSnapshot) -> Option<f64> {
+fn cpu_usage(
+    process: &ProcessInfo,
+    old: &ProcessSnapshot,
+    current: &ProcessSnapshot,
+) -> Option<f64> {
     if old.ticks_per_second != current.ticks_per_second {
         return None;
     }
-    process.cpu_percent_since(old.processes.get(&process.identity.pid)?, current.ticks_per_second)
+    process.cpu_percent_since(
+        old.processes.get(&process.identity.pid)?,
+        current.ticks_per_second,
+    )
 }
 
 fn matches(process: &ProcessInfo, query: &str) -> bool {
@@ -44,8 +56,16 @@ fn matches(process: &ProcessInfo, query: &str) -> bool {
     process.name.to_lowercase().contains(&query.to_lowercase())
 }
 
-fn write_list(out: &mut impl Write, old: &ProcessSnapshot, current: &ProcessSnapshot, sort: Sort, query: Option<&str>) -> io::Result<()> {
-    let mut rows: Vec<_> = current.processes.values()
+fn write_list(
+    out: &mut impl Write,
+    old: &ProcessSnapshot,
+    current: &ProcessSnapshot,
+    sort: Sort,
+    query: Option<&str>,
+) -> io::Result<()> {
+    let mut rows: Vec<_> = current
+        .processes
+        .values()
         .filter(|process| query.is_none_or(|q| matches(process, q)))
         .map(|process| (process, cpu_usage(process, old, current)))
         .collect();
@@ -58,20 +78,48 @@ fn write_list(out: &mut impl Write, old: &ProcessSnapshot, current: &ProcessSnap
         order.then_with(|| a.identity.pid.cmp(&b.identity.pid))
     });
     writeln!(out, "Copperlid — Process sample")?;
-    writeln!(out, "Read-only | Local | Offline | CPU: 100% = one logical CPU")?;
-    writeln!(out, "Visible: {} | Skipped: {} | Matching: {} | Showing: {}", current.processes.len(), current.skipped, rows.len(), rows.len().min(30))?;
+    writeln!(
+        out,
+        "Read-only | Local | Offline | CPU: 100% = one logical CPU"
+    )?;
+    writeln!(
+        out,
+        "Visible: {} | Skipped: {} | Matching: {} | Showing: {}",
+        current.processes.len(),
+        current.skipped,
+        rows.len(),
+        rows.len().min(30)
+    )?;
     writeln!(out, "PID PPID UID STATE CPU% RSS_BYTES AGE_SECONDS NAME")?;
     for (p, cpu) in rows.into_iter().take(30) {
         let cpu = cpu.map_or_else(|| "Unavailable".into(), |v| format!("{v:.2}"));
-        let age = p.age_seconds.map_or_else(|| "Unavailable".into(), |v| format!("{v:.1}"));
-        let uid = p.real_uid.map_or_else(|| "Unavailable".into(), |v| v.to_string());
-        let rss = p.resident_bytes.map_or_else(|| "Unavailable".into(), |v| v.to_string());
-        writeln!(out, "{} {} {uid} {} {cpu} {rss} {age} {}", p.identity.pid, p.parent_pid, p.state, super::safe_text(Some(&p.name)))?;
+        let age = p
+            .age_seconds
+            .map_or_else(|| "Unavailable".into(), |v| format!("{v:.1}"));
+        let uid = p
+            .real_uid
+            .map_or_else(|| "Unavailable".into(), |v| v.to_string());
+        let rss = p
+            .resident_bytes
+            .map_or_else(|| "Unavailable".into(), |v| v.to_string());
+        writeln!(
+            out,
+            "{} {} {uid} {} {cpu} {rss} {age} {}",
+            p.identity.pid,
+            p.parent_pid,
+            p.state,
+            super::safe_text(Some(&p.name))
+        )?;
     }
     Ok(())
 }
 
-pub(super) fn run(collector: &impl ProcessCollector, sort: Sort, query: Option<&str>, out: &mut impl Write) -> io::Result<()> {
+pub(super) fn run(
+    collector: &impl ProcessCollector,
+    sort: Sort,
+    query: Option<&str>,
+    out: &mut impl Write,
+) -> io::Result<()> {
     let old = collector.collect_processes()?;
     thread::sleep(Duration::from_secs(1));
     let current = collector.collect_processes()?;
@@ -80,13 +128,27 @@ pub(super) fn run(collector: &impl ProcessCollector, sort: Sort, query: Option<&
 
 fn write_tree(out: &mut impl Write, snapshot: &ProcessSnapshot) -> io::Result<()> {
     writeln!(out, "Copperlid — Process tree")?;
-    writeln!(out, "Read-only | Local | Offline | Parent relationships are best effort")?;
-    writeln!(out, "Visible: {} | Skipped: {}", snapshot.processes.len(), snapshot.skipped)?;
+    writeln!(
+        out,
+        "Read-only | Local | Offline | Parent relationships are best effort"
+    )?;
+    writeln!(
+        out,
+        "Visible: {} | Skipped: {}",
+        snapshot.processes.len(),
+        snapshot.skipped
+    )?;
     for (pid, depth) in tree_order(&snapshot.processes) {
         let p = &snapshot.processes[&pid];
         let indent = "  ".repeat(depth.min(32));
         let marker = if depth > 32 { "... " } else { "" };
-        writeln!(out, "{indent}{marker}{pid} (PPID {}) [{}] {}", p.parent_pid, p.state, super::safe_text(Some(&p.name)))?;
+        writeln!(
+            out,
+            "{indent}{marker}{pid} (PPID {}) [{}] {}",
+            p.parent_pid,
+            p.state,
+            super::safe_text(Some(&p.name))
+        )?;
     }
     Ok(())
 }
@@ -102,14 +164,39 @@ mod tests {
     use std::{collections::BTreeMap, time::Instant};
 
     fn process(pid: u32, name: &str, rss: Option<u64>, at: Instant) -> ProcessInfo {
-        ProcessInfo { identity: ProcessIdentity { pid, start_ticks: 1 }, parent_pid: 0, name: name.into(), state: 'S', real_uid: Some(0), resident_bytes: rss, age_seconds: Some(1.0), cpu_ticks: 0, observed_at: at }
+        ProcessInfo {
+            identity: ProcessIdentity {
+                pid,
+                start_ticks: 1,
+            },
+            parent_pid: 0,
+            name: name.into(),
+            state: 'S',
+            real_uid: Some(0),
+            resident_bytes: rss,
+            age_seconds: Some(1.0),
+            cpu_ticks: 0,
+            observed_at: at,
+        }
     }
 
     #[test]
     fn sorts_memory_and_distinguishes_zero_from_unavailable() {
         let at = Instant::now();
-        let current = ProcessSnapshot { processes: BTreeMap::from([(1, process(1, "missing", None, at)), (2, process(2, "zero", Some(0), at)), (3, process(3, "large", Some(100), at))]), ticks_per_second: 100, skipped: 1 };
-        let old = ProcessSnapshot { processes: BTreeMap::new(), ticks_per_second: 100, skipped: 0 };
+        let current = ProcessSnapshot {
+            processes: BTreeMap::from([
+                (1, process(1, "missing", None, at)),
+                (2, process(2, "zero", Some(0), at)),
+                (3, process(3, "large", Some(100), at)),
+            ]),
+            ticks_per_second: 100,
+            skipped: 1,
+        };
+        let old = ProcessSnapshot {
+            processes: BTreeMap::new(),
+            ticks_per_second: 100,
+            skipped: 0,
+        };
         let mut out = Vec::new();
         write_list(&mut out, &old, &current, Sort::Memory, None).unwrap();
         let text = String::from_utf8(out).unwrap();
@@ -125,7 +212,11 @@ mod tests {
         assert!(matches(&p, "foo"));
         assert!(matches(&p, "42"));
         assert!(!matches(&p, "4"));
-        let snapshot = ProcessSnapshot { processes: BTreeMap::from([(42, p)]), ticks_per_second: 100, skipped: 0 };
+        let snapshot = ProcessSnapshot {
+            processes: BTreeMap::from([(42, p)]),
+            ticks_per_second: 100,
+            skipped: 0,
+        };
         let mut out = Vec::new();
         write_tree(&mut out, &snapshot).unwrap();
         let text = String::from_utf8(out).unwrap();
@@ -138,13 +229,21 @@ mod tests {
         let at = Instant::now();
         let a = process(1, "slow", Some(1), at);
         let b = process(2, "fast", Some(1), at);
-        let old = ProcessSnapshot { processes: BTreeMap::from([(1, a.clone()), (2, b.clone())]), ticks_per_second: 100, skipped: 0 };
+        let old = ProcessSnapshot {
+            processes: BTreeMap::from([(1, a.clone()), (2, b.clone())]),
+            ticks_per_second: 100,
+            skipped: 0,
+        };
         let mut a = a;
         let mut b = b;
         a.observed_at += Duration::from_secs(1);
         b.observed_at += Duration::from_secs(1);
         b.cpu_ticks = 200;
-        let current = ProcessSnapshot { processes: BTreeMap::from([(1, a), (2, b), (3, process(3, "new", None, at))]), ticks_per_second: 100, skipped: 0 };
+        let current = ProcessSnapshot {
+            processes: BTreeMap::from([(1, a), (2, b), (3, process(3, "new", None, at))]),
+            ticks_per_second: 100,
+            skipped: 0,
+        };
         let mut out = Vec::new();
         write_list(&mut out, &old, &current, Sort::Cpu, None).unwrap();
         let text = String::from_utf8(out).unwrap();
