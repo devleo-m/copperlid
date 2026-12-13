@@ -1,9 +1,10 @@
 //! Linux inventory and memory collection using procfs and sysfs.
 
 mod inventory;
+pub(crate) mod processes;
 mod io_metrics;
-pub(super) mod metrics;
 pub(crate) mod volumes;
+pub(super) mod metrics;
 
 use copperlid_core::MemoryInfo;
 use std::io;
