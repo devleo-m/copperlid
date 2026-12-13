@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use copperlid_core::metrics::{MetricsCollector, MetricsSnapshot};
 use copperlid_core::{SystemCollector, SystemInfo};
 use std::io;
 
@@ -23,6 +24,22 @@ impl SystemCollector for NativeCollector {
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "native system collection is currently supported only on Linux",
+            ))
+        }
+    }
+}
+
+impl MetricsCollector for NativeCollector {
+    fn collect_metrics(&self) -> io::Result<MetricsSnapshot> {
+        #[cfg(target_os = "linux")]
+        {
+            Ok(linux::metrics::collect())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "native metrics collection is currently supported only on Linux",
             ))
         }
     }

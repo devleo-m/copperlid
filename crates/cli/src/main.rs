@@ -2,18 +2,22 @@
 
 #![forbid(unsafe_code)]
 
+mod sample;
+
 use copperlid_collectors::NativeCollector;
+use copperlid_core::metrics::MetricsCollector;
 use copperlid_core::{SystemCollector, SystemInfo};
 use std::io::{self, Write};
 use std::{env, ffi::OsStr, process::ExitCode};
 
-const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  --help     Show this help\n  --version  Show the application version";
+const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU and memory N times (1-60; default 1; Linux)\n  --help     Show this help\n  --version  Show the application version";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Help,
     Version,
     Info,
+    Sample(usize),
 }
 
 fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
@@ -22,6 +26,13 @@ fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
         [arg] if arg == OsStr::new("--help") || arg == OsStr::new("-h") => Ok(Command::Help),
         [arg] if arg == OsStr::new("--version") || arg == OsStr::new("-V") => Ok(Command::Version),
         [arg] if arg == OsStr::new("info") => Ok(Command::Info),
+        [arg] if arg == OsStr::new("sample") => Ok(Command::Sample(1)),
+        [arg, count] if arg == OsStr::new("sample") => count
+            .to_str()
+            .and_then(|count| count.parse::<usize>().ok())
+            .filter(|count| (1..=60).contains(count))
+            .map(Command::Sample)
+            .ok_or("sample count must be between 1 and 60; use --help"),
         _ => Err("unknown command or extra arguments; use --help"),
     }
 }
@@ -180,11 +191,17 @@ fn write_info(out: &mut impl Write, info: &SystemInfo) -> io::Result<()> {
     writeln!(out, "\nRead-only | Local | Offline")
 }
 
-fn run(command: Command, collector: &impl SystemCollector, out: &mut impl Write) -> io::Result<()> {
+fn run(
+    command: Command,
+    collector: &impl SystemCollector,
+    metrics: &impl MetricsCollector,
+    out: &mut impl Write,
+) -> io::Result<()> {
     match command {
         Command::Help => writeln!(out, "{HELP}"),
         Command::Version => writeln!(out, "copperlid {}", env!("CARGO_PKG_VERSION")),
         Command::Info => write_info(out, &collector.collect()?),
+        Command::Sample(count) => sample::run(metrics, count, out),
     }
 }
 
@@ -199,7 +216,7 @@ fn main() -> ExitCode {
     };
 
     let mut out = io::stdout().lock();
-    match run(command, &NativeCollector, &mut out).and_then(|()| out.flush()) {
+    match run(command, &NativeCollector, &NativeCollector, &mut out).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("copperlid: {error}");
@@ -241,7 +258,7 @@ mod tests {
             }]),
         });
         let mut output = Vec::new();
-        run(Command::Info, &collector, &mut output).unwrap();
+        run(Command::Info, &collector, &NativeCollector, &mut output).unwrap();
         let output = String::from_utf8(output).unwrap();
         assert!(output.contains("1.00 GiB (1073741824 bytes)"));
         assert!(output.contains("Unavailable"));

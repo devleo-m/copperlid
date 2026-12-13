@@ -54,3 +54,38 @@ fn native_info_reports_unsupported_platform() {
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("only on Linux"));
 }
+
+#[test]
+fn sample_rejects_invalid_counts() {
+    for args in [
+        ["sample", "0"],
+        ["sample", "61"],
+        ["sample", "bad"],
+        ["sample", "-1"],
+    ] {
+        let output = copperlid(&args);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--help"));
+    }
+    assert_eq!(copperlid(&["sample", "1", "extra"]).status.code(), Some(2));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn native_sample_is_finite() {
+    let output = copperlid(&["sample"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(text.matches("SAMPLE 1/1").count(), 1);
+    assert!(text.contains("CPU total:"));
+    assert!(text.contains("RAM total:") || text.contains("RAM and swap: Unavailable"));
+    assert!(!text.contains("SAMPLE 2/"));
+}
+
+#[test]
+#[cfg(not(target_os = "linux"))]
+fn native_sample_reports_unsupported_platform() {
+    let output = copperlid(&["sample"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("only on Linux"));
+}

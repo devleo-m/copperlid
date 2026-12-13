@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod metrics;
+
 use std::io;
 
 /// Memory measurements in bytes. Missing values are not zero.
