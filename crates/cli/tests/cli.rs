@@ -57,12 +57,7 @@ fn native_info_reports_unsupported_platform() {
 
 #[test]
 fn sample_rejects_invalid_counts() {
-    for args in [
-        ["sample", "0"],
-        ["sample", "61"],
-        ["sample", "bad"],
-        ["sample", "-1"],
-    ] {
+    for args in [["sample", "0"], ["sample", "61"], ["sample", "bad"], ["sample", "-1"]] {
         let output = copperlid(&args);
         assert_eq!(output.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&output.stderr).contains("--help"));
@@ -80,12 +75,35 @@ fn native_sample_is_finite() {
     assert!(text.contains("CPU total:"));
     assert!(text.contains("RAM total:") || text.contains("RAM and swap: Unavailable"));
     assert!(!text.contains("SAMPLE 2/"));
+    assert!(text.contains("DISK I/O"));
+    assert!(text.contains("NETWORK"));
 }
 
 #[test]
 #[cfg(not(target_os = "linux"))]
 fn native_sample_reports_unsupported_platform() {
     let output = copperlid(&["sample"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("only on Linux"));
+}
+
+#[test]
+fn volumes_rejects_extra_arguments() {
+    assert_eq!(copperlid(&["volumes", "extra"]).status.code(), Some(2));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn native_volumes_query_succeeds() {
+    let output = copperlid(&["volumes"]);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Local filesystem capacity"));
+}
+
+#[test]
+#[cfg(not(target_os = "linux"))]
+fn native_volumes_reports_unsupported_platform() {
+    let output = copperlid(&["volumes"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("only on Linux"));
 }
