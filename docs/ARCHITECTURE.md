@@ -1,6 +1,6 @@
 # Copperlid — Architecture
 
-Status: agreed direction; initial implementation prepared, validation pending. Initial decisions: 2026-12-12.
+Status: BM-001 validated locally and in Linux/Windows CI; BM-002 inventory changes pending validation. Initial decisions: 2026-12-12.
 
 ## Design
 
@@ -51,9 +51,9 @@ Create modules only as they become necessary. CLI must not require graphical dep
 
 Add dated decisions here as needed, including alternatives, reason and consequences. If superseded, retain the original ID and record its replacement. Split into separate ADR files only when this section becomes hard to maintain.
 
-## Initial implementation (BM-001 / early BM-002)
+## Current implementation (BM-001 / BM-002)
 
-`copperlid-cli` depends on `copperlid-core` and `copperlid-collectors`; collectors depend on core. `SystemCollector` provides a synchronous `collect()` contract returning `io::Result<SystemInfo>`. The initial CLI is a one-shot query, not a sampling loop. The fake collector returns deterministic snapshots. The `NativeCollector` selects Linux at compile time and returns an explicit unsupported error on other systems. Help and version do not require collection. Source is prepared; successful compilation and execution remain to be demonstrated.
+`copperlid-cli` depends on `copperlid-core` and `copperlid-collectors`; collectors depend on core. `SystemCollector` provides a synchronous `collect()` contract returning `io::Result<SystemInfo>`. The initial CLI is a one-shot query, not a sampling loop. The fake collector returns deterministic snapshots. The `NativeCollector` selects Linux at compile time and returns an explicit unsupported error on other systems. Help and version do not require collection. BM-001 was validated on Ubuntu and in CI on Linux and Windows. BM-002 adds optional inventory fields to `SystemInfo`; local validation passed with 19 tests and native-tool comparisons. Its pull request CI and integration remain pending.
 
 | Metric | Source and unit | Meaning and limitations |
 | --- | --- | --- |
@@ -66,6 +66,23 @@ Add dated decisions here as needed, including alternatives, reason and consequen
 All measurements are read on explicit invocation of `info`, without privilege elevation. The parser ignores unrelated fields, reports absent values as `None`, rejects malformed or duplicate relevant fields and uses checked arithmetic. An inaccessible procfs or invalid relevant field produces a collection error. Memory figures describe the procfs view and may differ from container memory limits. The CLI displays exact bytes and rounded GiB. These observations help establish a system baseline for defensive investigations; they are not evidence of compromise in isolation.
 
 References: [Linux procfs documentation](https://docs.kernel.org/filesystems/proc.html), [Rust available_parallelism](https://doc.rust-lang.org/std/thread/fn.available_parallelism.html), [Rust 1.100.1 release](https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/).
+
+## BM-002 inventory sources (locally validated)
+
+| Metric | Source and unit | Meaning and limitations |
+| --- | --- | --- |
+| Distribution | `PRETTY_NAME` from `/etc/os-release`, fallback `/usr/lib/os-release` only if absent | Distribution of the current filesystem view; not executed as shell code. |
+| Kernel | `/proc/sys/kernel/osrelease`, text | Kernel release exposed by procfs. |
+| Vendor/model and logical CPUs | x86 `/proc/cpuinfo` processor records | Distinct reported model/vendor names; one logical CPU per unique processor ID. May reflect VM or restricted views. |
+| Physical cores and packages | `physical id` and `core id` in `/proc/cpuinfo`, counts | Deduplicate package/core pairs; never infer from SMT ratios. Missing topology yields unavailable. |
+| Maximum clock | sysfs `cpu*/cpufreq/cpuinfo_max_freq`, kHz | Highest driver-reported hardware maximum among listed CPUs; unavailable if any value is missing. Not current frequency or guaranteed boost. |
+| Caches | sysfs `cpu*/cache/index*/{level,type,size,shared_cpu_list}` | Deduplicate shared instances by level, type and CPU list; sum bytes by level/type. Missing or conflicting data yields unavailable. K/M sizes use powers of 1024. |
+| Swap | `/proc/meminfo` `SwapTotal` and `SwapFree`, bytes | Total configured and currently free swap; zero is valid. |
+| Block devices | `/sys/block/*/{size,queue/rotational,removable}` | Kernel sector count times 512 bytes, independent of logical sector size. Exclude loop and ram devices; include logical devices. No partition enumeration, serial numbers, filesystem capacity or I/O rate. Do not sum overlapping devices. |
+
+No runtime dependencies, shell commands or privileges are required. `/proc/meminfo` remains the required source; its access or relevant parse errors fail the snapshot. Other sources are best effort; optional fields and inventories report unavailable rather than fabricated zeros. Inventory is not an atomic system-wide snapshot, and CPU/device hotplug may affect it. OS strings are sanitized at terminal presentation. Source data are never transmitted automatically.
+
+References: [Linux procfs](https://docs.kernel.org/filesystems/proc.html), [Linux CPU frequency scaling](https://docs.kernel.org/admin-guide/pm/cpufreq.html), [Linux sysfs ABI](https://docs.kernel.org/admin-guide/abi-stable.html), [os-release](https://www.freedesktop.org/software/systemd/man/latest/os-release.html).
 
 ## Measurement rules
 
@@ -94,4 +111,4 @@ Version the toolchain and lockfile. Validate native desktop behavior manually wh
 
 Study the related system concept, specify a small task, implement, test, review and update the roadmap. Keep documentation close to the code and evidence. Contributors and coding agents must not expand scope, redesign the brand, change architectural decisions, add costs or claim unexecuted tests without explicit approval. No feature is complete merely because it compiles.
 
-Reference environments, detailed metric contracts, CI results and UI accessibility are pending validation. Security, testing and compatibility documents can be separated later when they contain real evidence.
+Ubuntu 24.04.5 x86-64 is the exercised local development environment. Linux and Windows CI passed for BM-001; native Windows collection and UI validation remain pending. BM-002 local verification passed on Ubuntu 24.04.5 x86-64; CI and integration remain pending. Security, testing and compatibility documents can be separated later when they contain real evidence.
