@@ -57,12 +57,7 @@ fn native_info_reports_unsupported_platform() {
 
 #[test]
 fn sample_rejects_invalid_counts() {
-    for args in [
-        ["sample", "0"],
-        ["sample", "61"],
-        ["sample", "bad"],
-        ["sample", "-1"],
-    ] {
+    for args in [["sample", "0"], ["sample", "61"], ["sample", "bad"], ["sample", "-1"]] {
         let output = copperlid(&args);
         assert_eq!(output.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&output.stderr).contains("--help"));
@@ -111,4 +106,34 @@ fn native_volumes_reports_unsupported_platform() {
     let output = copperlid(&["volumes"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("only on Linux"));
+}
+
+#[test]
+fn processes_reject_invalid_arguments() {
+    for args in [&["processes", "bad"][..], &["processes", "pid", ""][..], &["tree", "extra"][..]] {
+        assert_eq!(copperlid(args).status.code(), Some(2));
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn native_processes_and_tree_are_finite() {
+    let output = copperlid(&["processes", "pid", "1"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("PID PPID UID STATE CPU% RSS_BYTES AGE_SECONDS NAME"));
+    assert!(text.contains("Matching:"));
+    let output = copperlid(&["tree"]);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Process tree"));
+}
+
+#[test]
+#[cfg(not(target_os = "linux"))]
+fn native_processes_and_tree_report_unsupported_platform() {
+    for cmd in ["processes", "tree"] {
+        let output = copperlid(&[cmd]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("only on Linux"));
+    }
 }
