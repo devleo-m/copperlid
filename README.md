@@ -9,42 +9,91 @@
 
 **Understand your machine.**
 
-Copperlid is a free, open-source system monitoring and learning tool under development for Linux and Windows. It aims to explain what your computer is doing, where its measurements come from, and what those measurements can and cannot tell you.
+Copperlid is an open-source educational system monitoring tool being built in Rust. Its goal is to help people understand how operating systems expose information about their computers, how metrics are calculated, and what those metrics mean.
 
-**Project status:** initial Rust workspace and Linux CLI source prepared (BM-001, early BM-002). Build, tests and CI require validation. No installable release or benchmark results are available yet. Native Windows collection is not implemented.
+> **Early development (pre-alpha).** The first Linux command-line prototype works. The project is not a finished monitoring application and has no installable release yet.
 
-## Quick start
+## Current progress
 
-Install [Rust via rustup](https://rustup.rs/) and the platform's native linker (on Ubuntu, the `build-essential` package if needed). The repository pins the Rust toolchain and its components.
+| Milestone | Status |
+| --- | --- |
+| BM-000 — Foundation | Repository, license, documentation and brand assets present; final checks pending |
+| BM-001 — Rust workspace and CI | Implementation validated on `master`; development integration pending verification |
+| BM-002 — Hardware inventory | Initial Linux system and memory collection validated; remaining inventory not implemented |
+| BM-003–BM-014 | Planned |
+
+### What works today
+
+- Rust workspace with a shared core, native collector, deterministic fake collector and CLI.
+- `copperlid --help`, `copperlid --version` and `copperlid info` (native collection on Linux only).
+- Compile-target operating system and architecture, available parallelism estimate, total usable physical memory and available physical memory.
+- Read-only local collection from `/proc/meminfo`, without elevated privileges or network access at runtime.
+- Missing measurements displayed as unavailable rather than zero.
+
+### Validation evidence
+
+| Environment | Verified behavior |
+| --- | --- |
+| Ubuntu 24.04.5 LTS (x86-64) | 11 tests passed, formatting and Clippy passed, release build and CLI executed; memory compared with `/proc/meminfo` |
+| Ubuntu 24.04 (CI) | Formatting, Clippy, tests, release build and CLI version smoke test passed |
+| Windows Server 2025 (CI) | Formatting, Clippy, tests, release build and CLI version smoke test passed; native collection remains unsupported |
+
+CI evidence: [Rust CI, commit `c9ad818`](https://github.com/devleo-m/copperlid/actions/runs/49057570504). These results apply to the tested revision, not every future commit.
+
+## Run the current prototype
+
+Install [Rust with rustup](https://rustup.rs/) and the native linker for your platform. On Ubuntu, install `build-essential` if necessary. The repository pins Rust 1.100.1 and the required components.
 
 ```sh
+git clone https://github.com/devleo-m/copperlid.git
+cd copperlid
 cargo run --locked -p copperlid-cli -- --help
 cargo run --locked -p copperlid-cli -- --version
 cargo run --locked -p copperlid-cli -- info
 ```
 
-`info` is currently Linux-only. It reads physical memory from `/proc/meminfo` and displays the compile-target OS and architecture and Rust's available-parallelism estimate. No elevated privileges, network access or machine identifiers are required. Available parallelism is not physical CPU topology. Missing memory values are reported as unavailable, not zero. Physical memory refers to the kernel's reported usable memory, not necessarily the installed DIMM capacity.
+The `info` command currently requires Linux. On Windows, help and version are supported, but `info` reports that native collection is unsupported. Available parallelism is an estimate for the current process, not a count of physical CPU cores. Physical memory is the kernel's reported usable memory, not necessarily installed DIMM capacity.
 
-## Planned V1.0
+### Example output
 
-- Native Rust core with platform-specific collectors.
-- Command-line queries, interactive terminal and desktop dashboard.
-- CPU, memory, storage, network and process metrics, with educational explanations.
-- Offline, read-only operation; no account, telemetry, cloud service or required paid API.
-- Local, explicit JSON/CSV export; Linux and Windows x86-64.
+Illustrative values, not benchmark results:
 
-## How it is designed
-
-```mermaid
-flowchart LR
-    OS[Linux / Windows] --> C[Collectors]
-    C --> E[Core and engine]
-    E --> P[Shared presentation]
-    P --> CLI[CLI / TUI]
-    P --> GUI[Desktop GUI]
+```text
+Copperlid — Understand your machine.
+Operating system:       linux
+Architecture:           x86_64
+Available parallelism:  8
+Total physical memory:  8.00 GiB (8589934592 bytes)
+Available memory:       4.00 GiB (4294967296 bytes)
+Read-only | Local | Offline
 ```
 
-See [architecture](docs/ARCHITECTURE.md) and [roadmap](ROADMAP.md). Engine, TUI, GUI and Windows native collection remain planned.
+## Planned scope for V1.0
+
+The following features are goals, not current capabilities:
+
+- Hardware inventory and live CPU, memory, storage and network metrics.
+- Process monitoring, process trees, bounded metric history, search and filters.
+- Interactive terminal UI (TUI) and native desktop GUI sharing the same monitoring core.
+- Explicit local JSON/CSV exports and educational explanations in English, Portuguese and Spanish.
+- Native Linux and Windows x86-64 support.
+
+Copperlid is intended to remain free, offline and read-only: no accounts, database, background server, telemetry, paid APIs or automatic privilege elevation. It is not an antivirus, EDR or SIEM and does not classify processes as malicious based on names or resource consumption.
+
+## Architecture
+
+Current workspace:
+
+```text
+crates/
+├── core/        # Shared models and collector contract
+├── collectors/  # Native Linux and fake collectors
+└── cli/         # Command-line executable
+```
+
+The sampling engine, shared presentation layer, TUI and GUI will be added only as needed. No graphical dependencies are needed for the current CLI.
+
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for engineering decisions and [ROADMAP.md](ROADMAP.md) for the full milestone plan.
 
 ## Development
 
@@ -55,8 +104,12 @@ cargo test --workspace --locked
 cargo build --workspace --release --locked
 ```
 
-Do not submit real machine identifiers, secrets or confidential logs. Public documentation and code use English.
+New work starts from `development` and is integrated through reviewed pull requests. Public documentation, code identifiers and technical comments use English. Do not submit secrets, private machine identifiers or confidential logs. Use synthetic fixtures for tests.
 
-## License and brand
+## Next milestone
 
-This project is licensed under [MIT](LICENSE), copyright (c) 2026 devleo-m. Official brand artwork is stored in `assets/brand/`. Trademark clearance remains pending.
+Complete BM-002: expand the Linux hardware and system inventory and compare measurements with native tools before introducing continuous sampling.
+
+## License
+
+[MIT](LICENSE), copyright (c) 2026 devleo-m. Brand artwork is stored in `assets/brand/`. Definitive trademark clearance is pending.

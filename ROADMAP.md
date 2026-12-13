@@ -2,15 +2,15 @@
 
 ## Current state
 
-The public [repository](https://github.com/devleo-m/Copperlid), MIT license, three main documents and brand SVGs are present. BM-000 awaits local Rust/Git and reference-environment validation, and confirmation of the approved artwork and name clearance (clearance may be deferred by an explicit decision). Initial BM-001 source and a narrow Linux collection slice of BM-002 are prepared for review. Build, test and CI results are pending; no release has been validated.
+Copperlid is in early development (pre-alpha). The repository, MIT license, three main documents and brand SVGs are present. Rust 1.100.1 and Git were exercised on Ubuntu 24.04.5 x86-64. The first Linux CLI is functional: local formatting, Clippy, all 11 tests and the release build passed; memory measurements were checked against `/proc/meminfo`. Native CI passed on Ubuntu 24.04 and Windows Server 2025 at commit `c9ad818` ([run 49057570504](https://github.com/devleo-m/copperlid/actions/runs/49057570504)). Windows CI validates compilation, tests and CLI version, not native Windows monitoring. BM-001 is technically validated on master; development integration and its PR CI still require verification. BM-000 brand review, reference-environment confirmation and name clearance remain open. No installable release or performance benchmark has been validated.
 
 ## V1.0
 
 The goal is a free, offline, read-only system monitor and learning tool, with CLI, TUI and GUI on Linux and Windows x86-64. Implementation follows the Blue Team study topics when relevant; learning takes priority over feature count.
 
 - [ ] **BM-000 — Foundation:** review documentation and brand assets, check name availability, select Linux/Windows reference environments, validate Rust and Git.
-- [ ] **BM-001 — Rust workspace and CI:** minimum core, collector contract, fake collector, CLI help/version; fmt, Clippy, tests and native Linux/Windows builds. Source prepared; validation pending.
-- [ ] **BM-002 — Hardware inventory:** Linux system, CPU topology, RAM and storage; compare with native tools. Study 01.01–01.02. Early slice prepared: OS/architecture, available parallelism and physical memory. Topology and storage remain pending.
+- [ ] **BM-001 — Rust workspace and CI:** minimum core, collector contract, fake collector, CLI help/version; fmt, Clippy, tests and native Linux/Windows builds. Implementation and CI validated on master at `c9ad818`; final development integration pending.
+- [ ] **BM-002 — Hardware inventory:** Linux system, CPU topology, RAM and storage; compare with native tools. Study 01.01–01.02. Initial Linux collection validated: OS/architecture, available parallelism and physical memory. Full CPU topology, additional system information and storage remain pending.
 - [ ] **BM-003 — CPU and memory:** native counters, sampling, calculations and fixtures. Study 01.02.
 - [ ] **BM-004 — Storage and network:** volumes, I/O and interface traffic rates; distinguish capacity from activity. Study 01.02–01.03, 02.01.
 - [ ] **BM-005 — Processes:** PID, parent, start time, CPU, resident memory, user/state where available; search and process tree. Study 01.05, 03.07.
