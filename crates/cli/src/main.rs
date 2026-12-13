@@ -9,10 +9,11 @@ mod sample;
 use copperlid_collectors::NativeCollector;
 use copperlid_core::{SystemCollector, SystemInfo, processes::ProcessCollector};
 use copperlid_core::{io_metrics::VolumeCollector, metrics::MetricsCollector};
+use copperlid_presentation::{format_bytes, safe_text};
 use std::io::{self, Write};
 use std::{env, ffi::OsStr, process::ExitCode};
 
-const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU, memory, disk and network N times (1-60; default 1; Linux)\n  volumes    Show selected local filesystem capacities (Linux)\n  processes [cpu|memory|pid] [QUERY]  Show up to 30 processes (Linux)\n  tree       Show process parent tree (Linux)\n  --help     Show this help\n  --version  Show the application version";
+const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU, memory, disk and network N times (1-60; default 1; Linux)\n  monitor [N] [--json]  Sample system and processes; JSON Lines optional (Linux)\n  volumes    Show selected local filesystem capacities (Linux)\n  processes [cpu|memory|pid] [QUERY]  Show up to 30 processes (Linux)\n  tree       Show process parent tree (Linux)\n  --help     Show this help\n  --version  Show the application version";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -20,6 +21,7 @@ enum Command {
     Version,
     Info,
     Sample(usize),
+    Monitor(usize, bool),
     Volumes,
     Processes(process_view::Sort, Option<String>),
     Tree,
@@ -52,6 +54,14 @@ fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
                 .ok_or("invalid process query; use --help")?;
             Ok(Command::Processes(sort, Some(query.to_owned())))
         }
+        [arg] if arg == OsStr::new("monitor") => Ok(Command::Monitor(1, false)),
+        [arg, flag] if arg == OsStr::new("monitor") && flag == OsStr::new("--json") => {
+            Ok(Command::Monitor(1, true))
+        }
+        [arg, count] if arg == OsStr::new("monitor") => parse_monitor_count(count, false),
+        [arg, count, flag] if arg == OsStr::new("monitor") && flag == OsStr::new("--json") => {
+            parse_monitor_count(count, true)
+        }
         [arg] if arg == OsStr::new("sample") => Ok(Command::Sample(1)),
         [arg, count] if arg == OsStr::new("sample") => count
             .to_str()
@@ -63,11 +73,13 @@ fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
     }
 }
 
-fn format_bytes(value: Option<u64>) -> String {
-    match value {
-        Some(bytes) => format!("{:.2} GiB ({bytes} bytes)", bytes as f64 / 1_073_741_824.0),
-        None => "Unavailable".into(),
-    }
+fn parse_monitor_count(count: &OsStr, json: bool) -> Result<Command, &'static str> {
+    count
+        .to_str()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|count| (1..=60).contains(count))
+        .map(|count| Command::Monitor(count, json))
+        .ok_or("monitor count must be between 1 and 60; use --help")
 }
 
 fn format_number(value: Option<usize>) -> String {
@@ -80,19 +92,6 @@ fn format_flag(value: Option<bool>) -> &'static str {
         Some(false) => "no",
         None => "Unavailable",
     }
-}
-
-/// Prevent control characters in OS-provided strings from affecting the terminal.
-fn safe_text(value: Option<&str>) -> String {
-    value.map_or_else(|| "Unavailable".into(), |text| {
-        text.chars().map(|ch| {
-            if ch.is_control() || matches!(ch, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
-                '\u{fffd}'
-            } else {
-                ch
-            }
-        }).collect()
-    })
 }
 
 fn format_cache(bytes: u64) -> String {
@@ -220,17 +219,18 @@ fn write_info(out: &mut impl Write, info: &SystemInfo) -> io::Result<()> {
 fn run(
     command: Command,
     collector: &impl SystemCollector,
-    metrics: &(impl MetricsCollector + VolumeCollector + ProcessCollector),
+    metrics: impl MetricsCollector + VolumeCollector + ProcessCollector + Send + 'static,
     out: &mut impl Write,
 ) -> io::Result<()> {
     match command {
         Command::Help => writeln!(out, "{HELP}"),
         Command::Version => writeln!(out, "copperlid {}", env!("CARGO_PKG_VERSION")),
         Command::Info => write_info(out, &collector.collect()?),
-        Command::Sample(count) => sample::run(metrics, count, out),
+        Command::Sample(count) => sample::run(metrics, count, false, false, out),
+        Command::Monitor(count, json) => sample::run(metrics, count, true, json, out),
         Command::Volumes => io_view::write_volumes(out, &metrics.collect_volumes()?),
-        Command::Processes(sort, query) => process_view::run(metrics, sort, query.as_deref(), out),
-        Command::Tree => process_view::tree(metrics, out),
+        Command::Processes(sort, query) => process_view::run(&metrics, sort, query.as_deref(), out),
+        Command::Tree => process_view::tree(&metrics, out),
     }
 }
 
@@ -245,7 +245,7 @@ fn main() -> ExitCode {
     };
 
     let mut out = io::stdout().lock();
-    match run(command, &NativeCollector, &NativeCollector, &mut out).and_then(|()| out.flush()) {
+    match run(command, &NativeCollector, NativeCollector, &mut out).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("copperlid: {error}");
@@ -287,7 +287,7 @@ mod tests {
             }]),
         });
         let mut output = Vec::new();
-        run(Command::Info, &collector, &NativeCollector, &mut output).unwrap();
+        run(Command::Info, &collector, NativeCollector, &mut output).unwrap();
         let output = String::from_utf8(output).unwrap();
         assert!(output.contains("1.00 GiB (1073741824 bytes)"));
         assert!(output.contains("Unavailable"));

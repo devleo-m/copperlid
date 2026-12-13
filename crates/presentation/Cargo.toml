@@ -1,0 +1,12 @@
+[package]
+name = "copperlid-presentation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+copperlid-core = { path = "../core" }
+copperlid-engine = { path = "../engine" }
+serde_json = "=1.0.157"

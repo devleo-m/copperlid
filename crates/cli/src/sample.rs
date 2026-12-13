@@ -1,178 +1,97 @@
-//! Finite, plain-text system resource sampling for the CLI prototype.
+//! Finite CLI consumer of the shared sampling engine.
 
-use copperlid_core::metrics::{CapacityUsage, CpuTimes, MetricsCollector, MetricsSnapshot};
+use copperlid_core::{
+    metrics::MetricsCollector,
+    processes::{ProcessCollector, ProcessSnapshot},
+};
+use copperlid_engine::{Config, Engine};
+use copperlid_presentation::{json_view, process_view, sample::write_sample};
 use std::{
+    collections::BTreeMap,
     io::{self, Write},
-    thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-const INTERVAL: Duration = Duration::from_secs(1);
-
-fn format_percent(value: Option<f64>) -> String {
-    value.map_or_else(|| "Unavailable".into(), |value| format!("{value:.2}%"))
-}
-
-fn write_cpu(
-    out: &mut impl Write,
-    previous: Option<&CpuTimes>,
-    current: Option<&CpuTimes>,
-) -> io::Result<()> {
-    let Some(current) = current else {
-        return writeln!(out, "CPU total: Unavailable (source missing or invalid)");
-    };
-    let total = previous.map_or_else(
-        || "Warming up".into(),
-        |old| format_percent(current.total_utilization_since(old)),
-    );
-    writeln!(out, "CPU total: {total}")?;
-    for id in current.logical.keys() {
-        let usage = match previous {
-            Some(old) if old.logical.contains_key(id) => {
-                format_percent(current.logical_utilization_since(old, *id))
-            }
-            _ => "Warming up".into(),
-        };
-        writeln!(out, "CPU {id}: {usage}")?;
-    }
-    Ok(())
-}
-
-fn write_capacity(
-    out: &mut impl Write,
-    name: &str,
-    total: Option<u64>,
-    available: Option<u64>,
-) -> io::Result<()> {
-    let usage = CapacityUsage::from_total_available(total, available);
-    writeln!(out, "{name} total: {}", super::format_bytes(total))?;
-    writeln!(out, "{name} available: {}", super::format_bytes(available))?;
-    writeln!(
-        out,
-        "{name} used: {}",
-        super::format_bytes(usage.used_bytes)
-    )?;
-    writeln!(out, "{name} utilization: {}", format_percent(usage.percent))
-}
-
-fn write_sample(
-    out: &mut impl Write,
-    index: usize,
-    count: usize,
-    elapsed: Duration,
-    previous: &MetricsSnapshot,
-    current: &MetricsSnapshot,
-) -> io::Result<()> {
-    writeln!(
-        out,
-        "\nSAMPLE {index}/{count} ({:.3} s)",
-        elapsed.as_secs_f64()
-    )?;
-    if elapsed.is_zero() {
-        writeln!(out, "CPU total: Unavailable (invalid interval)")?;
-    } else {
-        write_cpu(out, previous.cpu.as_ref(), current.cpu.as_ref())?;
-    }
-    if let Some(memory) = current.memory {
-        write_capacity(out, "RAM", memory.total_bytes, memory.available_bytes)?;
-        write_capacity(out, "Swap", memory.swap_total_bytes, memory.swap_free_bytes)?;
-    } else {
-        writeln!(out, "RAM and swap: Unavailable (source missing or invalid)")?;
-    }
-    super::io_view::write_rates(out, previous, current, elapsed)
-}
-
-/// Collect a baseline, then exactly `count` intervals, without retaining history.
 pub(super) fn run(
-    collector: &impl MetricsCollector,
+    collector: impl MetricsCollector + ProcessCollector + Send + 'static,
     count: usize,
+    include_processes: bool,
+    json: bool,
     out: &mut impl Write,
 ) -> io::Result<()> {
-    let mut previous_at = Instant::now();
-    let mut previous = collector.collect_metrics()?;
-    writeln!(out, "Copperlid — System resource sampling")?;
-    writeln!(
-        out,
-        "Read-only | Local | Offline | {count} interval(s), nominally 1 s each"
+    let mut engine = Engine::start(
+        collector,
+        Config {
+            max_samples: Some(count),
+            include_processes,
+            ..Config::default()
+        },
     )?;
-    writeln!(
-        out,
-        "CPU: non-idle time, excluding iowait and including steal."
-    )?;
-    out.flush()?;
+    // Wait for the first frame before printing: unsupported platforms fail without a misleading header.
     for index in 1..=count {
-        thread::sleep(INTERVAL);
-        let current_at = Instant::now();
-        let current = collector.collect_metrics()?;
-        let elapsed = current_at.saturating_duration_since(previous_at);
-        write_sample(out, index, count, elapsed, &previous, &current)?;
-        out.flush()?;
-        // Never bridge a failed observation or reuse an old baseline.
-        previous = current;
-        previous_at = current_at;
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use copperlid_core::{MemoryInfo, metrics::CpuCounters};
-    use std::collections::BTreeMap;
-
-    fn snapshot(counters: CpuCounters) -> MetricsSnapshot {
-        MetricsSnapshot {
-            cpu: Some(CpuTimes {
-                total: counters,
-                logical: BTreeMap::from([(2, counters)]),
-            }),
-            memory: Some(MemoryInfo {
-                total_bytes: Some(100),
-                available_bytes: Some(25),
-                swap_total_bytes: Some(0),
-                swap_free_bytes: Some(0),
-            }),
-            ..MetricsSnapshot::default()
+        let frame = engine
+            .wait_after((index - 1) as u64, Duration::from_secs(30))?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "no sample received before timeout or completion",
+                )
+            })?;
+        if frame.sequence != index as u64 {
+            return Err(io::Error::other(
+                "sample consumer fell behind; a frame was skipped",
+            ));
         }
+        if json {
+            json_view::write_json_line(out, &frame)?;
+        } else {
+            if index == 1 {
+                writeln!(out, "Copperlid — System resource sampling")?;
+                writeln!(
+                    out,
+                    "Read-only | Local | Offline | {count} interval(s), nominally 1 s each"
+                )?;
+                writeln!(
+                    out,
+                    "CPU: non-idle time, excluding iowait and including steal."
+                )?;
+            }
+            write_sample(
+                out,
+                index,
+                count,
+                frame.elapsed,
+                &frame.previous.metrics,
+                &frame.current.metrics,
+            )?;
+            if let Some(kind) = frame.current.metrics_error {
+                writeln!(out, "Metrics source error: {kind:?}")?;
+            }
+            if include_processes {
+                if let Some(current) = &frame.current.processes {
+                    let empty = ProcessSnapshot {
+                        processes: BTreeMap::new(),
+                        ticks_per_second: current.ticks_per_second,
+                        skipped: 0,
+                    };
+                    let previous = frame.previous.processes.as_ref().unwrap_or(&empty);
+                    process_view::write_list(
+                        out,
+                        previous,
+                        current,
+                        process_view::Sort::Cpu,
+                        None,
+                    )?;
+                } else {
+                    writeln!(
+                        out,
+                        "Processes: Unavailable ({:?})",
+                        frame.current.processes_error
+                    )?;
+                }
+            }
+        }
+        out.flush()?;
     }
-
-    #[test]
-    fn renders_cpu_memory_and_zero_swap() {
-        let old = snapshot(CpuCounters([0; 8]));
-        let new = snapshot(CpuCounters([50, 0, 0, 50, 0, 0, 0, 0]));
-        let mut out = Vec::new();
-        write_sample(&mut out, 1, 1, Duration::from_secs(1), &old, &new).unwrap();
-        let text = String::from_utf8(out).unwrap();
-        assert!(text.contains("SAMPLE 1/1 (1.000 s)"));
-        assert!(text.contains("CPU total: 50.00%"));
-        assert!(text.contains("CPU 2: 50.00%"));
-        assert!(text.contains("RAM utilization: 75.00%"));
-        assert!(text.contains("Swap used: 0.00 GiB (0 bytes)"));
-        assert!(text.contains("Swap utilization: Unavailable"));
-    }
-
-    #[test]
-    fn distinguishes_missing_baseline_from_missing_source() {
-        let absent = MetricsSnapshot::default();
-        let valid = snapshot(CpuCounters([10; 8]));
-        let mut out = Vec::new();
-        write_sample(&mut out, 1, 2, Duration::from_secs(1), &absent, &valid).unwrap();
-        write_sample(&mut out, 2, 2, Duration::from_secs(1), &valid, &absent).unwrap();
-        let text = String::from_utf8(out).unwrap();
-        assert!(text.contains("CPU total: Warming up"));
-        assert!(text.contains("CPU 2: Warming up"));
-        assert!(text.contains("CPU total: Unavailable"));
-        assert!(text.contains("RAM and swap: Unavailable"));
-    }
-
-    #[test]
-    fn rejects_zero_elapsed_interval() {
-        let old = snapshot(CpuCounters([0; 8]));
-        let new = snapshot(CpuCounters([10; 8]));
-        let mut out = Vec::new();
-        write_sample(&mut out, 1, 1, Duration::ZERO, &old, &new).unwrap();
-        let text = String::from_utf8(out).unwrap();
-        assert!(text.contains("CPU total: Unavailable (invalid interval)"));
-        assert!(text.contains("RAM utilization: 75.00%"));
-    }
+    engine.stop()
 }
