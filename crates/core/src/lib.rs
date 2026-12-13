@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod io_metrics;
 pub mod metrics;
 
 use std::io;
