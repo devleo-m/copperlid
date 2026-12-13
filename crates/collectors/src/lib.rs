@@ -1,0 +1,69 @@
+//! Platform-specific, read-only adapters and deterministic test fixtures.
+
+#![forbid(unsafe_code)]
+
+use copperlid_core::{SystemCollector, SystemInfo};
+use std::io;
+
+#[cfg(any(target_os = "linux", test))]
+mod linux;
+
+/// Selects the native implementation at compile time.
+#[derive(Debug, Default)]
+pub struct NativeCollector;
+
+impl SystemCollector for NativeCollector {
+    fn collect(&self) -> io::Result<SystemInfo> {
+        #[cfg(target_os = "linux")]
+        {
+            linux::collect()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "native system collection is currently supported only on Linux",
+            ))
+        }
+    }
+}
+
+/// Returns a supplied snapshot without accessing the operating system.
+#[derive(Debug)]
+pub struct FakeCollector {
+    snapshot: SystemInfo,
+}
+
+impl FakeCollector {
+    pub fn new(snapshot: SystemInfo) -> Self {
+        Self { snapshot }
+    }
+}
+
+impl SystemCollector for FakeCollector {
+    fn collect(&self) -> io::Result<SystemInfo> {
+        Ok(self.snapshot.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use copperlid_core::MemoryInfo;
+
+    #[test]
+    fn fake_collector_returns_the_same_snapshot() {
+        let snapshot = SystemInfo {
+            os: "fixture".into(),
+            architecture: "x86_64".into(),
+            available_parallelism: Some(4),
+            memory: MemoryInfo {
+                total_bytes: Some(1024),
+                available_bytes: None,
+            },
+        };
+        let collector = FakeCollector::new(snapshot.clone());
+        assert_eq!(collector.collect().unwrap(), snapshot);
+        assert_eq!(collector.collect().unwrap(), snapshot);
+    }
+}

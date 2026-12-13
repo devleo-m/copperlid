@@ -1,6 +1,6 @@
 # Copperlid — Architecture
 
-Status: agreed direction; implementation and validation pending. Initial decisions: 2026-12-12.
+Status: agreed direction; initial implementation prepared, validation pending. Initial decisions: 2026-12-12.
 
 ## Design
 
@@ -23,7 +23,7 @@ flowchart TD
     E --> X[Explicit local export]
 ```
 
-The diagram shows data flow, not Cargo dependency direction. The core does not depend on collectors, the OS or UI. Collectors implement a shared contract. Interfaces do not read OS counters directly. Each application instance has its own collector; no daemon or IPC is planned.
+The diagram shows target data flow, not Cargo dependency direction. The core does not depend on collectors, the OS or UI. Collectors implement a shared contract. Interfaces do not read OS counters directly. Each application instance has its own collector; no daemon or IPC is planned.
 
 ## Planned workspace
 
@@ -47,8 +47,25 @@ Create modules only as they become necessary. CLI must not require graphical dep
 | ADR-0003 | Linux first; native Linux and Windows x86-64 support for V1.0. GitHub Actions for native CI and GitHub Releases for portable archives. No paid services without explicit approval. |
 | ADR-0004 | Copperlid and the approved asymmetric symbol. Preserve SVG geometry, lowercase horizontal wordmark and transparent assets. Palette: graphite `#101418` (60%), slate `#242C34` (30%), mint `#65D6A3` (10%), soft white `#E9EDF2` for text. The ratio guides UI composition; semantic colors remain separate. Name clearance is pending. |
 | ADR-0005 | Future optional local AI integration through explicitly authorized, minimized, versioned JSON. No automatic transmission, execution or AI dependency in V1.0. |
+| ADR-0006 | Initial slice: Rust 1.100.1 (2026-11-27 stable release), edition 2024, three crates and no third-party Rust dependencies. Use a small standard-library CLI until command complexity justifies Clap. Include a read-only Linux memory query ahead of the remaining BM-002 inventory to validate the end-to-end contract. |
 
 Add dated decisions here as needed, including alternatives, reason and consequences. If superseded, retain the original ID and record its replacement. Split into separate ADR files only when this section becomes hard to maintain.
+
+## Initial implementation (BM-001 / early BM-002)
+
+`copperlid-cli` depends on `copperlid-core` and `copperlid-collectors`; collectors depend on core. `SystemCollector` provides a synchronous `collect()` contract returning `io::Result<SystemInfo>`. The initial CLI is a one-shot query, not a sampling loop. The fake collector returns deterministic snapshots. The `NativeCollector` selects Linux at compile time and returns an explicit unsupported error on other systems. Help and version do not require collection. Source is prepared; successful compilation and execution remain to be demonstrated.
+
+| Metric | Source and unit | Meaning and limitations |
+| --- | --- | --- |
+| OS | `std::env::consts::OS`, string | Compile-target OS, not distribution or kernel version. |
+| Architecture | `std::env::consts::ARCH`, string | Compile-target architecture, not full hardware identification. |
+| Available parallelism | `std::thread::available_parallelism()`, count | Estimate available to this process; may reflect affinity or resource limits, not physical cores or guaranteed CPU topology. |
+| Total physical memory | `/proc/meminfo` `MemTotal`, bytes | Usable memory reported by Linux; not necessarily installed RAM. Kernel values labeled `kB` are multiplied by 1024. |
+| Available memory | `/proc/meminfo` `MemAvailable`, bytes | Kernel estimate of memory usable for new applications without swapping, not the same as `MemFree`. May be absent. |
+
+All measurements are read on explicit invocation of `info`, without privilege elevation. The parser ignores unrelated fields, reports absent values as `None`, rejects malformed or duplicate relevant fields and uses checked arithmetic. An inaccessible procfs or invalid relevant field produces a collection error. Memory figures describe the procfs view and may differ from container memory limits. The CLI displays exact bytes and rounded GiB. These observations help establish a system baseline for defensive investigations; they are not evidence of compromise in isolation.
+
+References: [Linux procfs documentation](https://docs.kernel.org/filesystems/proc.html), [Rust available_parallelism](https://doc.rust-lang.org/std/thread/fn.available_parallelism.html), [Rust 1.100.1 release](https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/).
 
 ## Measurement rules
 
@@ -77,4 +94,4 @@ Version the toolchain and lockfile. Validate native desktop behavior manually wh
 
 Study the related system concept, specify a small task, implement, test, review and update the roadmap. Keep documentation close to the code and evidence. Contributors and coding agents must not expand scope, redesign the brand, change architectural decisions, add costs or claim unexecuted tests without explicit approval. No feature is complete merely because it compiles.
 
-Reference environments, library versions, detailed metric contracts and UI accessibility are pending validation. Security, testing and compatibility documents can be separated later when they contain real evidence.
+Reference environments, detailed metric contracts, CI results and UI accessibility are pending validation. Security, testing and compatibility documents can be separated later when they contain real evidence.

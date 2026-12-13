@@ -9,11 +9,21 @@
 
 **Understand your machine.**
 
-[Português](README.pt-BR.md)
+Copperlid is a free, open-source system monitoring and learning tool under development for Linux and Windows. It aims to explain what your computer is doing, where its measurements come from, and what those measurements can and cannot tell you.
 
-Copperlid is a planned free, open-source system monitoring and learning tool for Linux and Windows. It aims to explain what your computer is doing, where its measurements come from, and what those measurements can and cannot tell you.
+**Project status:** initial Rust workspace and Linux CLI source prepared (BM-001, early BM-002). Build, tests and CI require validation. No installable release or benchmark results are available yet. Native Windows collection is not implemented.
 
-**Project status: documentation and architecture foundation (BM-000).** No working application, installable release, CI results or benchmark results are available yet. The public repository exists and uses the MIT license. The application is not yet released.
+## Quick start
+
+Install [Rust via rustup](https://rustup.rs/) and the platform's native linker (on Ubuntu, the `build-essential` package if needed). The repository pins the Rust toolchain and its components.
+
+```sh
+cargo run --locked -p copperlid-cli -- --help
+cargo run --locked -p copperlid-cli -- --version
+cargo run --locked -p copperlid-cli -- info
+```
+
+`info` is currently Linux-only. It reads physical memory from `/proc/meminfo` and displays the compile-target OS and architecture and Rust's available-parallelism estimate. No elevated privileges, network access or machine identifiers are required. Available parallelism is not physical CPU topology. Missing memory values are reported as unavailable, not zero. Physical memory refers to the kernel's reported usable memory, not necessarily the installed DIMM capacity.
 
 ## Planned V1.0
 
@@ -34,12 +44,19 @@ flowchart LR
     P --> GUI[Desktop GUI]
 ```
 
-Start with the [documentation index](docs/INDEX.md), [architecture](docs/ARCHITECTURE.md), [decision records](docs/adr/README.md) and [roadmap](docs/ROADMAP.md). Detailed engineering documentation is initially in Brazilian Portuguese; reviewed English and Spanish guides are planned.
+See [architecture](docs/ARCHITECTURE.md) and [roadmap](ROADMAP.md). Engine, TUI, GUI and Windows native collection remain planned.
 
-## Development and contributions
+## Development
 
-The initial Rust workspace and build instructions will be added in BM-001. See [contribution guidelines](CONTRIBUTING.md) and the [current state](docs/CONTEXT.md). Do not submit real machine identifiers, secrets or confidential logs.
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --workspace --release --locked
+```
+
+Do not submit real machine identifiers, secrets or confidential logs. Public documentation and code use English.
 
 ## License and brand
 
-This project is licensed under [MIT](LICENSE), copyright (c) 2026 devleo-m. The brand is documented in [BRAND.md](docs/BRAND.md); trademark clearance and third-party notices remain pending.
+This project is licensed under [MIT](LICENSE), copyright (c) 2026 devleo-m. Official brand artwork is stored in `assets/brand/`. Trademark clearance remains pending.

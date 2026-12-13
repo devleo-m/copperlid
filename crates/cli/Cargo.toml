@@ -1,0 +1,15 @@
+[package]
+name = "copperlid-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "copperlid"
+path = "src/main.rs"
+
+[dependencies]
+copperlid-core = { path = "../core" }
+copperlid-collectors = { path = "../collectors" }
