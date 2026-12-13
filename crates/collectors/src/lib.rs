@@ -45,6 +45,15 @@ impl MetricsCollector for NativeCollector {
     }
 }
 
+impl copperlid_core::io_metrics::VolumeCollector for NativeCollector {
+    fn collect_volumes(&self) -> io::Result<Vec<copperlid_core::io_metrics::VolumeInfo>> {
+        #[cfg(target_os = "linux")]
+        { linux::volumes::collect() }
+        #[cfg(not(target_os = "linux"))]
+        { Err(io::Error::new(io::ErrorKind::Unsupported, "native volume collection is currently supported only on Linux")) }
+    }
+}
+
 /// Returns a supplied snapshot without accessing the operating system.
 #[derive(Debug)]
 pub struct FakeCollector {

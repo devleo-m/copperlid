@@ -1,6 +1,8 @@
 //! Linux inventory and memory collection using procfs and sysfs.
 
 mod inventory;
+mod io_metrics;
+pub(crate) mod volumes;
 pub(super) mod metrics;
 
 use copperlid_core::MemoryInfo;

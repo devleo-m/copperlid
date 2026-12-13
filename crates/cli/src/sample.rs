@@ -1,11 +1,7 @@
-//! Finite, plain-text CPU and memory sampling for the CLI prototype.
+//! Finite, plain-text system resource sampling for the CLI prototype.
 
 use copperlid_core::metrics::{CapacityUsage, CpuTimes, MetricsCollector, MetricsSnapshot};
-use std::{
-    io::{self, Write},
-    thread,
-    time::{Duration, Instant},
-};
+use std::{io::{self, Write}, thread, time::{Duration, Instant}};
 
 const INTERVAL: Duration = Duration::from_secs(1);
 
@@ -13,11 +9,7 @@ fn format_percent(value: Option<f64>) -> String {
     value.map_or_else(|| "Unavailable".into(), |value| format!("{value:.2}%"))
 }
 
-fn write_cpu(
-    out: &mut impl Write,
-    previous: Option<&CpuTimes>,
-    current: Option<&CpuTimes>,
-) -> io::Result<()> {
+fn write_cpu(out: &mut impl Write, previous: Option<&CpuTimes>, current: Option<&CpuTimes>) -> io::Result<()> {
     let Some(current) = current else {
         return writeln!(out, "CPU total: Unavailable (source missing or invalid)");
     };
@@ -28,9 +20,7 @@ fn write_cpu(
     writeln!(out, "CPU total: {total}")?;
     for id in current.logical.keys() {
         let usage = match previous {
-            Some(old) if old.logical.contains_key(id) => {
-                format_percent(current.logical_utilization_since(old, *id))
-            }
+            Some(old) if old.logical.contains_key(id) => format_percent(current.logical_utilization_since(old, *id)),
             _ => "Warming up".into(),
         };
         writeln!(out, "CPU {id}: {usage}")?;
@@ -38,36 +28,16 @@ fn write_cpu(
     Ok(())
 }
 
-fn write_capacity(
-    out: &mut impl Write,
-    name: &str,
-    total: Option<u64>,
-    available: Option<u64>,
-) -> io::Result<()> {
+fn write_capacity(out: &mut impl Write, name: &str, total: Option<u64>, available: Option<u64>) -> io::Result<()> {
     let usage = CapacityUsage::from_total_available(total, available);
     writeln!(out, "{name} total: {}", super::format_bytes(total))?;
     writeln!(out, "{name} available: {}", super::format_bytes(available))?;
-    writeln!(
-        out,
-        "{name} used: {}",
-        super::format_bytes(usage.used_bytes)
-    )?;
+    writeln!(out, "{name} used: {}", super::format_bytes(usage.used_bytes))?;
     writeln!(out, "{name} utilization: {}", format_percent(usage.percent))
 }
 
-fn write_sample(
-    out: &mut impl Write,
-    index: usize,
-    count: usize,
-    elapsed: Duration,
-    previous: &MetricsSnapshot,
-    current: &MetricsSnapshot,
-) -> io::Result<()> {
-    writeln!(
-        out,
-        "\nSAMPLE {index}/{count} ({:.3} s)",
-        elapsed.as_secs_f64()
-    )?;
+fn write_sample(out: &mut impl Write, index: usize, count: usize, elapsed: Duration, previous: &MetricsSnapshot, current: &MetricsSnapshot) -> io::Result<()> {
+    writeln!(out, "\nSAMPLE {index}/{count} ({:.3} s)", elapsed.as_secs_f64())?;
     if elapsed.is_zero() {
         writeln!(out, "CPU total: Unavailable (invalid interval)")?;
     } else {
@@ -79,26 +49,16 @@ fn write_sample(
     } else {
         writeln!(out, "RAM and swap: Unavailable (source missing or invalid)")?;
     }
-    Ok(())
+    super::io_view::write_rates(out, previous, current, elapsed)
 }
 
 /// Collect a baseline, then exactly `count` intervals, without retaining history.
-pub(super) fn run(
-    collector: &impl MetricsCollector,
-    count: usize,
-    out: &mut impl Write,
-) -> io::Result<()> {
+pub(super) fn run(collector: &impl MetricsCollector, count: usize, out: &mut impl Write) -> io::Result<()> {
     let mut previous_at = Instant::now();
     let mut previous = collector.collect_metrics()?;
-    writeln!(out, "Copperlid — CPU and memory sampling")?;
-    writeln!(
-        out,
-        "Read-only | Local | Offline | {count} interval(s), nominally 1 s each"
-    )?;
-    writeln!(
-        out,
-        "CPU: non-idle time, excluding iowait and including steal."
-    )?;
+    writeln!(out, "Copperlid — System resource sampling")?;
+    writeln!(out, "Read-only | Local | Offline | {count} interval(s), nominally 1 s each")?;
+    writeln!(out, "CPU: non-idle time, excluding iowait and including steal.")?;
     out.flush()?;
     for index in 1..=count {
         thread::sleep(INTERVAL);
@@ -122,16 +82,9 @@ mod tests {
 
     fn snapshot(counters: CpuCounters) -> MetricsSnapshot {
         MetricsSnapshot {
-            cpu: Some(CpuTimes {
-                total: counters,
-                logical: BTreeMap::from([(2, counters)]),
-            }),
-            memory: Some(MemoryInfo {
-                total_bytes: Some(100),
-                available_bytes: Some(25),
-                swap_total_bytes: Some(0),
-                swap_free_bytes: Some(0),
-            }),
+            cpu: Some(CpuTimes { total: counters, logical: BTreeMap::from([(2, counters)]) }),
+            memory: Some(MemoryInfo { total_bytes: Some(100), available_bytes: Some(25), swap_total_bytes: Some(0), swap_free_bytes: Some(0) }),
+            ..MetricsSnapshot::default()
         }
     }
 
