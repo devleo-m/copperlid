@@ -1,4 +1,4 @@
-//! Finite, plain-text CPU and memory sampling for the CLI prototype.
+//! Finite, plain-text system resource sampling for the CLI prototype.
 
 use copperlid_core::metrics::{CapacityUsage, CpuTimes, MetricsCollector, MetricsSnapshot};
 use std::{
@@ -79,7 +79,7 @@ fn write_sample(
     } else {
         writeln!(out, "RAM and swap: Unavailable (source missing or invalid)")?;
     }
-    Ok(())
+    super::io_view::write_rates(out, previous, current, elapsed)
 }
 
 /// Collect a baseline, then exactly `count` intervals, without retaining history.
@@ -90,7 +90,7 @@ pub(super) fn run(
 ) -> io::Result<()> {
     let mut previous_at = Instant::now();
     let mut previous = collector.collect_metrics()?;
-    writeln!(out, "Copperlid — CPU and memory sampling")?;
+    writeln!(out, "Copperlid — System resource sampling")?;
     writeln!(
         out,
         "Read-only | Local | Offline | {count} interval(s), nominally 1 s each"
@@ -132,6 +132,7 @@ mod tests {
                 swap_total_bytes: Some(0),
                 swap_free_bytes: Some(0),
             }),
+            ..MetricsSnapshot::default()
         }
     }
 

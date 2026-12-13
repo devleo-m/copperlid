@@ -49,7 +49,12 @@ pub(crate) fn collect() -> copperlid_core::metrics::MetricsSnapshot {
     let memory = fs::read_to_string("/proc/meminfo")
         .ok()
         .and_then(|text| super::parse_meminfo(&text).ok());
-    copperlid_core::metrics::MetricsSnapshot { cpu, memory }
+    copperlid_core::metrics::MetricsSnapshot {
+        cpu,
+        memory,
+        disks: super::io_metrics::read_disks(std::path::Path::new("/sys/block")),
+        network: super::io_metrics::read_network(std::path::Path::new("/sys/class/net")),
+    }
 }
 
 #[cfg(test)]

@@ -54,6 +54,8 @@ impl CpuTimes {
 pub struct MetricsSnapshot {
     pub cpu: Option<CpuTimes>,
     pub memory: Option<MemoryInfo>,
+    pub disks: Option<BTreeMap<String, crate::io_metrics::DiskCounters>>,
+    pub network: Option<BTreeMap<String, crate::io_metrics::NetworkCounters>>,
 }
 
 /// Lightweight sampling contract; no inventory traversal or sleep here.

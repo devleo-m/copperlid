@@ -2,15 +2,16 @@
 
 #![forbid(unsafe_code)]
 
+mod io_view;
 mod sample;
 
 use copperlid_collectors::NativeCollector;
-use copperlid_core::metrics::MetricsCollector;
 use copperlid_core::{SystemCollector, SystemInfo};
+use copperlid_core::{io_metrics::VolumeCollector, metrics::MetricsCollector};
 use std::io::{self, Write};
 use std::{env, ffi::OsStr, process::ExitCode};
 
-const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU and memory N times (1-60; default 1; Linux)\n  --help     Show this help\n  --version  Show the application version";
+const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU, memory, disk and network N times (1-60; default 1; Linux)\n  volumes    Show selected local filesystem capacities (Linux)\n  --help     Show this help\n  --version  Show the application version";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -18,6 +19,7 @@ enum Command {
     Version,
     Info,
     Sample(usize),
+    Volumes,
 }
 
 fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
@@ -26,6 +28,7 @@ fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
         [arg] if arg == OsStr::new("--help") || arg == OsStr::new("-h") => Ok(Command::Help),
         [arg] if arg == OsStr::new("--version") || arg == OsStr::new("-V") => Ok(Command::Version),
         [arg] if arg == OsStr::new("info") => Ok(Command::Info),
+        [arg] if arg == OsStr::new("volumes") => Ok(Command::Volumes),
         [arg] if arg == OsStr::new("sample") => Ok(Command::Sample(1)),
         [arg, count] if arg == OsStr::new("sample") => count
             .to_str()
@@ -194,7 +197,7 @@ fn write_info(out: &mut impl Write, info: &SystemInfo) -> io::Result<()> {
 fn run(
     command: Command,
     collector: &impl SystemCollector,
-    metrics: &impl MetricsCollector,
+    metrics: &(impl MetricsCollector + VolumeCollector),
     out: &mut impl Write,
 ) -> io::Result<()> {
     match command {
@@ -202,6 +205,7 @@ fn run(
         Command::Version => writeln!(out, "copperlid {}", env!("CARGO_PKG_VERSION")),
         Command::Info => write_info(out, &collector.collect()?),
         Command::Sample(count) => sample::run(metrics, count, out),
+        Command::Volumes => io_view::write_volumes(out, &metrics.collect_volumes()?),
     }
 }
 
