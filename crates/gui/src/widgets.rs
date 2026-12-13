@@ -48,7 +48,7 @@ pub fn panel<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     let border = ui.visuals().widgets.noninteractive.bg_stroke.color;
     Frame::new()
         .fill(fill)
-        .stroke(Stroke::new(1.0, border))
+        .stroke(Stroke::new(1.0_f32, border))
         .corner_radius(egui::CornerRadius::same(12))
         .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
@@ -174,7 +174,7 @@ pub fn chart(
             let y = rect.bottom() - rect.height() * fraction;
             painter.line_segment(
                 [pos2(rect.left(), y), pos2(rect.right(), y)],
-                Stroke::new(1.0, grid),
+                Stroke::new(1.0_f32, grid),
             );
         }
         let lines = segments(history, value);
@@ -185,7 +185,7 @@ pub fn chart(
                     rect.bottom() - y * rect.height(),
                 )
             };
-            painter.line_segment([p(*a), p(*b)], Stroke::new(2.0, accent(ui)));
+            painter.line_segment([p(*a), p(*b)], Stroke::new(2.0_f32, accent(ui)));
         }
         if lines.is_empty() {
             ui.weak("Waiting for consecutive valid observations");
