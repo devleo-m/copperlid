@@ -5,6 +5,7 @@
 mod io_view;
 mod process_view;
 mod sample;
+mod tui;
 
 use copperlid_collectors::NativeCollector;
 use copperlid_core::{SystemCollector, SystemInfo, processes::ProcessCollector};
@@ -13,7 +14,7 @@ use copperlid_presentation::{format_bytes, safe_text};
 use std::io::{self, Write};
 use std::{env, ffi::OsStr, process::ExitCode};
 
-const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU, memory, disk and network N times (1-60; default 1; Linux)\n  monitor [N] [--json]  Sample system and processes; JSON Lines optional (Linux)\n  volumes    Show selected local filesystem capacities (Linux)\n  processes [cpu|memory|pid] [QUERY]  Show up to 30 processes (Linux)\n  tree       Show process parent tree (Linux)\n  --help     Show this help\n  --version  Show the application version";
+const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU, memory, disk and network N times (1-60; default 1; Linux)\n  monitor [N] [--json]  Sample system and processes; JSON Lines optional (Linux)\n  volumes    Show selected local filesystem capacities (Linux)\n  processes [cpu|memory|pid] [QUERY]  Show up to 30 processes (Linux)\n  tree       Show process parent tree (Linux)\n  tui        Open interactive terminal dashboard (Linux)\n  --help     Show this help\n  --version  Show the application version";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -25,6 +26,7 @@ enum Command {
     Volumes,
     Processes(process_view::Sort, Option<String>),
     Tree,
+    Tui,
 }
 
 fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
@@ -34,6 +36,7 @@ fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
         [arg] if arg == OsStr::new("--version") || arg == OsStr::new("-V") => Ok(Command::Version),
         [arg] if arg == OsStr::new("info") => Ok(Command::Info),
         [arg] if arg == OsStr::new("volumes") => Ok(Command::Volumes),
+        [arg] if arg == OsStr::new("tui") => Ok(Command::Tui),
         [arg] if arg == OsStr::new("tree") => Ok(Command::Tree),
         [arg] if arg == OsStr::new("processes") => {
             Ok(Command::Processes(process_view::Sort::Cpu, None))
@@ -231,6 +234,7 @@ fn run(
         Command::Volumes => io_view::write_volumes(out, &metrics.collect_volumes()?),
         Command::Processes(sort, query) => process_view::run(&metrics, sort, query.as_deref(), out),
         Command::Tree => process_view::tree(&metrics, out),
+        Command::Tui => Err(io::Error::other("TUI requires direct terminal access")),
     }
 }
 
@@ -244,8 +248,13 @@ fn main() -> ExitCode {
         }
     };
 
-    let mut out = io::stdout().lock();
-    match run(command, &NativeCollector, NativeCollector, &mut out).and_then(|()| out.flush()) {
+    let result = if command == Command::Tui {
+        tui::run()
+    } else {
+        let mut out = io::stdout().lock();
+        run(command, &NativeCollector, NativeCollector, &mut out).and_then(|()| out.flush())
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("copperlid: {error}");

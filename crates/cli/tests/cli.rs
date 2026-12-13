@@ -191,3 +191,13 @@ fn native_monitor_reports_unsupported_platform() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("only on Linux"));
 }
+
+#[test]
+fn tui_rejects_extra_arguments_and_noninteractive_input() {
+    assert_eq!(copperlid(&["tui", "extra"]).status.code(), Some(2));
+    let output = copperlid(&["tui"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("interactive terminal") || text.contains("only on Linux"));
+}
