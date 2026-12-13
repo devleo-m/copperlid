@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-labelledby="title">
+  <title id="title">Copperlid — symbol</title>
+  <!-- Asymmetric outer enclosure. -->
+  <path fill="#E9EDF2" d="M22 10H70V19L61 28H32L30 30V70L32 72H61L70 81V90H22L9 77V23Z"/>
+  <!-- Independent inner bit. -->
+  <path fill="#65D6A3" d="M49 37H68L72 41V59L68 63H49L45 59V41Z"/>
+  <!-- Right-hand structural boundary. -->
+  <path fill="#E9EDF2" d="M78 10H82L91 19V81L82 90H78Z"/>
+</svg>
