@@ -3,15 +3,16 @@
 #![forbid(unsafe_code)]
 
 mod io_view;
+mod process_view;
 mod sample;
 
 use copperlid_collectors::NativeCollector;
-use copperlid_core::{SystemCollector, SystemInfo};
+use copperlid_core::{SystemCollector, SystemInfo, processes::ProcessCollector};
 use copperlid_core::{io_metrics::VolumeCollector, metrics::MetricsCollector};
 use std::io::{self, Write};
 use std::{env, ffi::OsStr, process::ExitCode};
 
-const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU, memory, disk and network N times (1-60; default 1; Linux)\n  volumes    Show selected local filesystem capacities (Linux)\n  --help     Show this help\n  --version  Show the application version";
+const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU, memory, disk and network N times (1-60; default 1; Linux)\n  volumes    Show selected local filesystem capacities (Linux)\n  processes [cpu|memory|pid] [QUERY]  Show up to 30 processes (Linux)\n  tree       Show process parent tree (Linux)\n  --help     Show this help\n  --version  Show the application version";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -20,6 +21,8 @@ enum Command {
     Info,
     Sample(usize),
     Volumes,
+    Processes(process_view::Sort, Option<String>),
+    Tree,
 }
 
 fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
@@ -29,6 +32,26 @@ fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
         [arg] if arg == OsStr::new("--version") || arg == OsStr::new("-V") => Ok(Command::Version),
         [arg] if arg == OsStr::new("info") => Ok(Command::Info),
         [arg] if arg == OsStr::new("volumes") => Ok(Command::Volumes),
+        [arg] if arg == OsStr::new("tree") => Ok(Command::Tree),
+        [arg] if arg == OsStr::new("processes") => {
+            Ok(Command::Processes(process_view::Sort::Cpu, None))
+        }
+        [arg, sort] if arg == OsStr::new("processes") => sort
+            .to_str()
+            .and_then(process_view::Sort::parse)
+            .map(|sort| Command::Processes(sort, None))
+            .ok_or("invalid process sort; use --help"),
+        [arg, sort, query] if arg == OsStr::new("processes") => {
+            let sort = sort
+                .to_str()
+                .and_then(process_view::Sort::parse)
+                .ok_or("invalid process sort; use --help")?;
+            let query = query
+                .to_str()
+                .filter(|q| !q.is_empty())
+                .ok_or("invalid process query; use --help")?;
+            Ok(Command::Processes(sort, Some(query.to_owned())))
+        }
         [arg] if arg == OsStr::new("sample") => Ok(Command::Sample(1)),
         [arg, count] if arg == OsStr::new("sample") => count
             .to_str()
@@ -197,7 +220,7 @@ fn write_info(out: &mut impl Write, info: &SystemInfo) -> io::Result<()> {
 fn run(
     command: Command,
     collector: &impl SystemCollector,
-    metrics: &(impl MetricsCollector + VolumeCollector),
+    metrics: &(impl MetricsCollector + VolumeCollector + ProcessCollector),
     out: &mut impl Write,
 ) -> io::Result<()> {
     match command {
@@ -206,6 +229,8 @@ fn run(
         Command::Info => write_info(out, &collector.collect()?),
         Command::Sample(count) => sample::run(metrics, count, out),
         Command::Volumes => io_view::write_volumes(out, &metrics.collect_volumes()?),
+        Command::Processes(sort, query) => process_view::run(metrics, sort, query.as_deref(), out),
+        Command::Tree => process_view::tree(metrics, out),
     }
 }
 

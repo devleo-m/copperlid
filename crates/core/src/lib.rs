@@ -4,6 +4,7 @@
 
 pub mod io_metrics;
 pub mod metrics;
+pub mod processes;
 
 use std::io;
 
