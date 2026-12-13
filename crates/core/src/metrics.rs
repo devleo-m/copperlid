@@ -43,7 +43,9 @@ impl CpuTimes {
 
     /// A newly observed CPU has no baseline and therefore no percentage yet.
     pub fn logical_utilization_since(&self, previous: &Self, id: u32) -> Option<f64> {
-        self.logical.get(&id)?.utilization_since(*previous.logical.get(&id)?)
+        self.logical
+            .get(&id)?
+            .utilization_since(*previous.logical.get(&id)?)
     }
 }
 
@@ -72,7 +74,10 @@ impl CapacityUsage {
     pub fn from_total_available(total: Option<u64>, available: Option<u64>) -> Self {
         let used_bytes = total.zip(available).and_then(|(t, a)| t.checked_sub(a));
         let percent = used_bytes.zip(total).and_then(|(u, t)| percentage(u, t));
-        Self { used_bytes, percent }
+        Self {
+            used_bytes,
+            percent,
+        }
     }
 }
 
@@ -97,8 +102,14 @@ mod tests {
     #[test]
     fn accepts_idle_and_busy_extremes() {
         let zero = CpuCounters([0; 8]);
-        assert_eq!(CpuCounters([0, 0, 0, 10, 0, 0, 0, 0]).utilization_since(zero), Some(0.0));
-        assert_eq!(CpuCounters([10, 0, 0, 0, 0, 0, 0, 0]).utilization_since(zero), Some(100.0));
+        assert_eq!(
+            CpuCounters([0, 0, 0, 10, 0, 0, 0, 0]).utilization_since(zero),
+            Some(0.0)
+        );
+        assert_eq!(
+            CpuCounters([10, 0, 0, 0, 0, 0, 0, 0]).utilization_since(zero),
+            Some(100.0)
+        );
     }
 
     #[test]
@@ -115,8 +126,14 @@ mod tests {
     fn matches_cpu_ids_and_invalidates_changed_aggregate() {
         let zero = CpuCounters([0; 8]);
         let busy = CpuCounters([10, 0, 0, 0, 0, 0, 0, 0]);
-        let old = CpuTimes { total: zero, logical: BTreeMap::from([(0, zero), (2, zero)]) };
-        let new = CpuTimes { total: busy, logical: BTreeMap::from([(2, busy), (3, busy)]) };
+        let old = CpuTimes {
+            total: zero,
+            logical: BTreeMap::from([(0, zero), (2, zero)]),
+        };
+        let new = CpuTimes {
+            total: busy,
+            logical: BTreeMap::from([(2, busy), (3, busy)]),
+        };
         assert_eq!(new.total_utilization_since(&old), None);
         assert_eq!(new.logical_utilization_since(&old, 2), Some(100.0));
         assert_eq!(new.logical_utilization_since(&old, 3), None);
@@ -127,8 +144,14 @@ mod tests {
     fn accepts_stable_aggregate() {
         let zero = CpuCounters([0; 8]);
         let busy = CpuCounters([10, 0, 0, 0, 0, 0, 0, 0]);
-        let old = CpuTimes { total: zero, logical: BTreeMap::from([(0, zero)]) };
-        let new = CpuTimes { total: busy, logical: BTreeMap::from([(0, busy)]) };
+        let old = CpuTimes {
+            total: zero,
+            logical: BTreeMap::from([(0, zero)]),
+        };
+        let new = CpuTimes {
+            total: busy,
+            logical: BTreeMap::from([(0, busy)]),
+        };
         assert_eq!(new.total_utilization_since(&old), Some(100.0));
     }
 
@@ -145,6 +168,9 @@ mod tests {
             assert_eq!(usage.used_bytes, None);
             assert_eq!(usage.percent, None);
         }
-        assert_eq!(CapacityUsage::from_total_available(Some(100), Some(100)).percent, Some(0.0));
+        assert_eq!(
+            CapacityUsage::from_total_available(Some(100), Some(100)).percent,
+            Some(0.0)
+        );
     }
 }

@@ -11,7 +11,7 @@
 
 Copperlid is an open-source educational system monitoring tool being built in Rust. Its goal is to help people understand how operating systems expose information about their computers, how metrics are calculated, and what those metrics mean.
 
-> **Early development (pre-alpha).** The first Linux command-line prototype was validated. The Linux hardware inventory passed local and CI validation and is integrated into `development`. BM-003 adds a finite CPU and memory sampling prototype; its validation is pending. The project is not a finished monitoring application and has no installable release yet.
+> **Early development (pre-alpha).** The first Linux command-line prototype was validated. The Linux hardware inventory passed local and CI validation and is integrated into `development`. BM-003 finite CPU and memory sampling was validated and integrated into `development`. BM-004 adds storage and network measurements; validation is pending. The project is not a finished monitoring application and has no installable release yet.
 
 ## Current progress
 
@@ -20,8 +20,9 @@ Copperlid is an open-source educational system monitoring tool being built in Ru
 | BM-000 — Foundation | Repository, license, documentation and brand assets present; final checks pending |
 | BM-001 — Rust workspace and CI | Completed; local checks and Linux/Windows CI passed; integrated into `development` |
 | BM-002 — Hardware inventory | Completed; 19 local tests, native-tool comparison, Linux/Windows CI and integration passed |
-| BM-003 — CPU and memory | Implementation prepared; local tests and CI pending |
-| BM-004–BM-014 | Planned |
+| BM-003 — CPU and memory | Completed; native smoke test, Linux/Windows PR and development CI passed |
+| BM-004 — Storage and network | Implementation prepared; local and CI validation pending |
+| BM-005–BM-014 | Planned |
 
 ### What works today
 
@@ -37,25 +38,33 @@ Copperlid is an open-source educational system monitoring tool being built in Ru
 - Driver-reported maximum CPU clock and deduplicated cache sizes, when available.
 - Total and free swap; whole block-device capacity, rotational and removable flags.
 - Missing optional inventory values are shown as unavailable. The snapshot is not live monitoring.
-- Disk capacity is not filesystem free space. Filesystem usage and I/O metrics are planned for BM-004.
+- Disk capacity is not filesystem free space. Filesystem usage and I/O rates are separate BM-004 measurements.
 
-### BM-003 sampling (new, validation pending)
+### BM-003 sampling (validated)
 
 - `copperlid sample` collects a baseline and one measured interval; `copperlid sample 3` reports three intervals and exits automatically.
 - Nominal interval: one second. Each report includes actual elapsed monotonic time, aggregate and per-logical-CPU non-idle percentages, estimated RAM use and swap use.
-- Uses `/proc/stat` and `/proc/meminfo` only; no repeated hardware inventory scan, background service or terminal full-screen mode.
+- CPU and memory use `/proc/stat` and `/proc/meminfo`; no repeated hardware inventory scan, background service or terminal full-screen mode.
 - Missing sources, invalid counter deltas and newly observed CPUs are not reported as zero. No swap configured means zero bytes used, but an undefined percentage.
 - Native Linux only; Windows still reports unsupported for collection.
+
+### BM-004 storage and network (implementation prepared)
+
+- `sample [N]` adds per-device read/write bytes per second and completed I/O operations per second; per-interface received/transmitted bytes and rates.
+- `volumes` queries selected mounted local filesystem types using `statvfs`; displays total, used, free and available space separately. Not all mounts are supported; remote, FUSE, overlay and ambiguous mounts are excluded from this first implementation.
+- Interface names, mount paths and link state are local output; no MAC/IP addresses or packet content are collected. Do not publish real mount paths without review.
+- Disk sequence numbers and interface identity/link state help invalidate incompatible intervals. A reset or missing baseline is unavailable, not zero. Interfaces and logical devices may overlap, so no machine-wide traffic or disk total is inferred.
+- `rustix` is the first direct third-party Rust dependency, Linux-only, for safe filesystem metadata queries. A build may download dependencies; the running binary remains offline. No service or subscription is required.
 
 ### Validation evidence
 
 | Environment | Verified behavior |
 | --- | --- |
 | Ubuntu 24.04.5 LTS (x86-64) | 19 tests passed, formatting and Clippy passed, release build and CLI executed; inventory compared with `lscpu`, `lscpu -C`, `free -h`, `lsblk`, `uname -r` and `/etc/os-release` |
-| Ubuntu 24.04 (BM-001/BM-002 CI) | Formatting, Clippy, tests, release build and CLI version smoke test passed |
-| Windows Server 2025 (BM-001/BM-002 CI) | Formatting, Clippy, tests, release build and CLI version smoke test passed; native collection remains unsupported |
+| Ubuntu 24.04 (BM-001–BM-003 CI) | Formatting, Clippy, tests, release build and CLI version smoke test passed |
+| Windows Server 2025 (BM-001–BM-003 CI) | Formatting, Clippy, tests, release build and CLI version smoke test passed; native collection remains unsupported |
 
-CI evidence for BM-001: [master, commit `c9ad818`](https://github.com/devleo-m/copperlid/actions/runs/49057570504) and [development, commit `ed733df`](https://github.com/devleo-m/copperlid/actions/runs/49059581640). BM-002 local validation was reported for the changes published in [commit `90d33ab`](https://github.com/devleo-m/copperlid/commit/90d33abcb88023e1160321ed1ffdc68815c927fb). BM-002 integration and both CI runs passed: [PR #2](https://github.com/devleo-m/copperlid/pull/2), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49062543208) and [development CI, `18299c9`](https://github.com/devleo-m/copperlid/actions/runs/49062632552). BM-003 test results are not yet recorded.
+CI evidence for BM-001: [master, commit `c9ad818`](https://github.com/devleo-m/copperlid/actions/runs/49057570504) and [development, commit `ed733df`](https://github.com/devleo-m/copperlid/actions/runs/49059581640). BM-002 local validation was reported for the changes published in [commit `90d33ab`](https://github.com/devleo-m/copperlid/commit/90d33abcb88023e1160321ed1ffdc68815c927fb). BM-002 integration and both CI runs passed: [PR #2](https://github.com/devleo-m/copperlid/pull/2), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49062543208) and [development CI, `18299c9`](https://github.com/devleo-m/copperlid/actions/runs/49062632552). BM-003 native output was consistent with `vmstat 1 4` and `free -b` across different observation times; three samples completed and the command exited. [PR #3](https://github.com/devleo-m/copperlid/pull/3), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49063903822) and [development CI, `e608d2e`](https://github.com/devleo-m/copperlid/actions/runs/49064297591) passed on both platforms. BM-004 results are not yet recorded.
 
 ## Run the current prototype
 
@@ -70,7 +79,7 @@ cargo run --locked -p copperlid-cli -- info
 cargo run --locked -p copperlid-cli -- sample 3
 ```
 
-The `info` and `sample` commands currently require Linux. The sampling command is available on the BM-003 implementation branch before integration. On Windows, help and version are supported, but `info` and `sample` report that native collection is unsupported. Available parallelism is an estimate for the current process, not a count of physical CPU cores. Physical memory is the kernel's reported usable memory, not necessarily installed DIMM capacity.
+The `info` and `sample` commands currently require Linux. On the BM-004 implementation branch, `cargo run --locked -p copperlid-cli -- volumes` is also available after generating the updated lockfile. On Windows, help and version are supported, but native collection commands report that native collection is unsupported. Available parallelism is an estimate for the current process, not a count of physical CPU cores. Physical memory is the kernel's reported usable memory, not necessarily installed DIMM capacity.
 
 ### Understand the output
 
@@ -80,7 +89,7 @@ The `info` and `sample` commands currently require Linux. The sampling command i
 
 The following features remain goals beyond the Linux inventory and initial sampling prototype:
 
-- Continuous monitoring with a reusable engine, live storage and network metrics, and further platform inventory.
+- Continuous monitoring with a reusable engine, broader storage/network support and further platform inventory.
 - Process monitoring, process trees, bounded metric history, search and filters.
 - Interactive terminal UI (TUI) and native desktop GUI sharing the same monitoring core.
 - Explicit local JSON/CSV exports and educational explanations in English, Portuguese and Spanish.
@@ -116,7 +125,7 @@ New work starts from `development` and is integrated through reviewed pull reque
 
 ## Next milestone
 
-Validate BM-003 locally and in Linux/Windows CI, integrate it into `development`, then start BM-004: storage and network metrics.
+Validate BM-004 locally and in Linux/Windows CI, integrate it into `development`, then start BM-005: process monitoring.
 
 ## License
 

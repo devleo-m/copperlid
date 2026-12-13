@@ -26,8 +26,10 @@ impl DiskCounters {
         }
         let seconds = elapsed.as_secs_f64();
         Some(DiskRates {
-            read_bytes_per_sec: self.read_sectors.checked_sub(old.read_sectors)? as f64 * 512.0 / seconds,
-            write_bytes_per_sec: self.write_sectors.checked_sub(old.write_sectors)? as f64 * 512.0 / seconds,
+            read_bytes_per_sec: self.read_sectors.checked_sub(old.read_sectors)? as f64 * 512.0
+                / seconds,
+            write_bytes_per_sec: self.write_sectors.checked_sub(old.write_sectors)? as f64 * 512.0
+                / seconds,
             read_ops_per_sec: self.read_ops.checked_sub(old.read_ops)? as f64 / seconds,
             write_ops_per_sec: self.write_ops.checked_sub(old.write_ops)? as f64 / seconds,
         })
@@ -51,8 +53,11 @@ pub struct NetworkRates {
 
 impl NetworkCounters {
     pub fn rates_since(&self, old: &Self, elapsed: Duration) -> Option<NetworkRates> {
-        if self.ifindex != old.ifindex || self.state != old.state
-            || self.carrier_changes != old.carrier_changes || elapsed.is_zero() {
+        if self.ifindex != old.ifindex
+            || self.state != old.state
+            || self.carrier_changes != old.carrier_changes
+            || elapsed.is_zero()
+        {
             return None;
         }
         let seconds = elapsed.as_secs_f64();
@@ -87,7 +92,9 @@ impl FilesystemCapacity {
     /// Same denominator as df: used plus space available to unprivileged users.
     pub fn utilization(self) -> Option<f64> {
         let denominator = self.used_bytes.checked_add(self.available_bytes)?;
-        if denominator == 0 { return None; }
+        if denominator == 0 {
+            return None;
+        }
         Some(self.used_bytes as f64 / denominator as f64 * 100.0)
     }
 }
@@ -110,8 +117,20 @@ mod tests {
 
     #[test]
     fn disk_rates_use_sector_units_and_elapsed_time() {
-        let old = DiskCounters { sequence: Some(1), read_ops: 10, write_ops: 20, read_sectors: 100, write_sectors: 200 };
-        let new = DiskCounters { read_ops: 14, write_ops: 22, read_sectors: 108, write_sectors: 204, ..old };
+        let old = DiskCounters {
+            sequence: Some(1),
+            read_ops: 10,
+            write_ops: 20,
+            read_sectors: 100,
+            write_sectors: 200,
+        };
+        let new = DiskCounters {
+            read_ops: 14,
+            write_ops: 22,
+            read_sectors: 108,
+            write_sectors: 204,
+            ..old
+        };
         let rates = new.rates_since(old, Duration::from_secs(2)).unwrap();
         assert_eq!(rates.read_bytes_per_sec, 2048.0);
         assert_eq!(rates.write_bytes_per_sec, 1024.0);
@@ -121,25 +140,93 @@ mod tests {
 
     #[test]
     fn rejects_disk_resets_and_identity_changes() {
-        let old = DiskCounters { sequence: Some(1), read_ops: 10, write_ops: 20, read_sectors: 100, write_sectors: 200 };
+        let old = DiskCounters {
+            sequence: Some(1),
+            read_ops: 10,
+            write_ops: 20,
+            read_sectors: 100,
+            write_sectors: 200,
+        };
         let elapsed = Duration::from_secs(1);
         assert_eq!(old.rates_since(old, elapsed).unwrap().read_ops_per_sec, 0.0);
-        assert!(DiskCounters { read_ops: 9, ..old }.rates_since(old, elapsed).is_none());
-        assert!(DiskCounters { sequence: Some(2), ..old }.rates_since(old, elapsed).is_none());
-        assert!(DiskCounters { sequence: None, ..old }.rates_since(old, elapsed).is_none());
+        assert!(
+            DiskCounters { read_ops: 9, ..old }
+                .rates_since(old, elapsed)
+                .is_none()
+        );
+        assert!(
+            DiskCounters {
+                sequence: Some(2),
+                ..old
+            }
+            .rates_since(old, elapsed)
+            .is_none()
+        );
+        assert!(
+            DiskCounters {
+                sequence: None,
+                ..old
+            }
+            .rates_since(old, elapsed)
+            .is_none()
+        );
         assert!(old.rates_since(old, Duration::ZERO).is_none());
     }
 
     #[test]
     fn network_rates_reject_resets_and_link_changes() {
-        let old = NetworkCounters { ifindex: 2, state: Some("up".into()), carrier_changes: Some(1), rx_bytes: 100, tx_bytes: 200 };
-        let new = NetworkCounters { rx_bytes: 300, tx_bytes: 300, ..old.clone() };
+        let old = NetworkCounters {
+            ifindex: 2,
+            state: Some("up".into()),
+            carrier_changes: Some(1),
+            rx_bytes: 100,
+            tx_bytes: 200,
+        };
+        let new = NetworkCounters {
+            rx_bytes: 300,
+            tx_bytes: 300,
+            ..old.clone()
+        };
         let elapsed = Duration::from_secs(2);
-        assert_eq!(new.rates_since(&old, elapsed), Some(NetworkRates { rx_bytes_per_sec: 100.0, tx_bytes_per_sec: 50.0 }));
-        assert!(NetworkCounters { ifindex: 3, ..new.clone() }.rates_since(&old, elapsed).is_none());
-        assert!(NetworkCounters { rx_bytes: 99, ..new.clone() }.rates_since(&old, elapsed).is_none());
-        assert!(NetworkCounters { state: Some("down".into()), ..new.clone() }.rates_since(&old, elapsed).is_none());
-        assert!(NetworkCounters { carrier_changes: Some(2), ..new.clone() }.rates_since(&old, elapsed).is_none());
+        assert_eq!(
+            new.rates_since(&old, elapsed),
+            Some(NetworkRates {
+                rx_bytes_per_sec: 100.0,
+                tx_bytes_per_sec: 50.0
+            })
+        );
+        assert!(
+            NetworkCounters {
+                ifindex: 3,
+                ..new.clone()
+            }
+            .rates_since(&old, elapsed)
+            .is_none()
+        );
+        assert!(
+            NetworkCounters {
+                rx_bytes: 99,
+                ..new.clone()
+            }
+            .rates_since(&old, elapsed)
+            .is_none()
+        );
+        assert!(
+            NetworkCounters {
+                state: Some("down".into()),
+                ..new.clone()
+            }
+            .rates_since(&old, elapsed)
+            .is_none()
+        );
+        assert!(
+            NetworkCounters {
+                carrier_changes: Some(2),
+                ..new.clone()
+            }
+            .rates_since(&old, elapsed)
+            .is_none()
+        );
         assert!(new.rates_since(&old, Duration::ZERO).is_none());
     }
 
@@ -159,6 +246,11 @@ mod tests {
         assert!(FilesystemCapacity::from_blocks(2, 1, 2, 512).is_none());
         assert!(FilesystemCapacity::from_blocks(1, 1, 1, 0).is_none());
         assert!(FilesystemCapacity::from_blocks(u64::MAX, 0, 0, 512).is_none());
-        assert_eq!(FilesystemCapacity::from_blocks(0, 0, 0, 512).unwrap().utilization(), None);
+        assert_eq!(
+            FilesystemCapacity::from_blocks(0, 0, 0, 512)
+                .unwrap()
+                .utilization(),
+            None
+        );
     }
 }

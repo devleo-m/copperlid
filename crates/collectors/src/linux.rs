@@ -2,8 +2,8 @@
 
 mod inventory;
 mod io_metrics;
-pub(crate) mod volumes;
 pub(super) mod metrics;
+pub(crate) mod volumes;
 
 use copperlid_core::MemoryInfo;
 use std::io;

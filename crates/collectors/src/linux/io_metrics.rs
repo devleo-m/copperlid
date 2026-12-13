@@ -3,7 +3,10 @@
 use copperlid_core::io_metrics::DiskCounters;
 
 #[cfg(target_os = "linux")]
-use {copperlid_core::io_metrics::NetworkCounters, std::{collections::BTreeMap, fs, path::Path}};
+use {
+    copperlid_core::io_metrics::NetworkCounters,
+    std::{collections::BTreeMap, fs, path::Path},
+};
 
 fn parse_disk_stat(input: &str, sequence: Option<u64>) -> Option<DiskCounters> {
     let mut fields = input.split_whitespace();
@@ -11,7 +14,13 @@ fn parse_disk_stat(input: &str, sequence: Option<u64>) -> Option<DiskCounters> {
     for value in &mut values {
         *value = fields.next()?.parse().ok()?;
     }
-    Some(DiskCounters { sequence, read_ops: values[0], read_sectors: values[2], write_ops: values[4], write_sectors: values[6] })
+    Some(DiskCounters {
+        sequence,
+        read_ops: values[0],
+        read_sectors: values[2],
+        write_ops: values[4],
+        write_sectors: values[6],
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -25,11 +34,16 @@ pub(super) fn read_disks(root: &Path) -> Option<BTreeMap<String, DiskCounters>> 
     for entry in fs::read_dir(root).ok()? {
         let entry = entry.ok()?;
         let name = entry.file_name().into_string().ok()?;
-        if name.starts_with("loop") || name.starts_with("ram") { continue; }
+        if name.starts_with("loop") || name.starts_with("ram") {
+            continue;
+        }
         let path = entry.path();
         let sequence = read_number(&path.join("diskseq"));
-        let counters = fs::read_to_string(path.join("stat")).ok().and_then(|text| parse_disk_stat(&text, sequence));
-        if let Some(counters) = counters.filter(|_| sequence == read_number(&path.join("diskseq"))) {
+        let counters = fs::read_to_string(path.join("stat"))
+            .ok()
+            .and_then(|text| parse_disk_stat(&text, sequence));
+        if let Some(counters) = counters.filter(|_| sequence == read_number(&path.join("diskseq")))
+        {
             result.insert(name, counters);
         }
     }
@@ -45,10 +59,17 @@ fn read_interface(path: &Path) -> Option<NetworkCounters> {
     let tx_bytes = read_number(&path.join("statistics/tx_bytes"))?;
     if Some(ifindex) != read_number(&path.join("ifindex"))
         || state != super::inventory::read_text(&path.join("operstate"))
-        || carrier_changes != read_number(&path.join("carrier_changes")) {
+        || carrier_changes != read_number(&path.join("carrier_changes"))
+    {
         return None;
     }
-    Some(NetworkCounters { ifindex, state, carrier_changes, rx_bytes, tx_bytes })
+    Some(NetworkCounters {
+        ifindex,
+        state,
+        carrier_changes,
+        rx_bytes,
+        tx_bytes,
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -71,7 +92,16 @@ mod tests {
     #[test]
     fn parses_kernel_disk_fields_without_counting_merges() {
         let parsed = parse_disk_stat("10 99 100 0 20 99 200 0 0 0 0 999", Some(7)).unwrap();
-        assert_eq!(parsed, DiskCounters { sequence: Some(7), read_ops: 10, write_ops: 20, read_sectors: 100, write_sectors: 200 });
+        assert_eq!(
+            parsed,
+            DiskCounters {
+                sequence: Some(7),
+                read_ops: 10,
+                write_ops: 20,
+                read_sectors: 100,
+                write_sectors: 200
+            }
+        );
     }
 
     #[test]

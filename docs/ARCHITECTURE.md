@@ -1,6 +1,6 @@
 # Copperlid — Architecture
 
-Status: BM-001 and BM-002 validated locally and in Linux/Windows CI and integrated into development. BM-003 sampling implementation prepared; validation pending. Initial decisions: 2026-12-12.
+Status: BM-001 and BM-002 validated locally and in Linux/Windows CI and integrated into development. BM-003 validated functionally and in Linux/Windows PR and development CI. BM-004 implementation prepared; validation pending. Initial decisions: 2026-12-12.
 
 ## Design
 
@@ -84,9 +84,9 @@ No runtime dependencies, shell commands or privileges are required. `/proc/memin
 
 References: [Linux procfs](https://docs.kernel.org/filesystems/proc.html), [Linux CPU frequency scaling](https://docs.kernel.org/admin-guide/pm/cpufreq.html), [Linux sysfs ABI](https://docs.kernel.org/admin-guide/abi-stable.html), [os-release](https://www.freedesktop.org/software/systemd/man/latest/os-release.html).
 
-## BM-003 sampling contract (implementation prepared)
+## BM-003 sampling contract (validated)
 
-`copperlid-core::metrics` defines `MetricsCollector`, `MetricsSnapshot`, `CpuCounters`, `CpuTimes` and `CapacityUsage`. `NativeCollector` implements the lightweight contract separately from `SystemCollector`. The Linux adapter reads `/proc/stat` and reuses the `/proc/meminfo` parser. The CLI owns the temporary finite loop, retaining only the previous and current observation. The future reusable sampling engine and history belong to BM-006.
+`copperlid-core::metrics` defines `MetricsCollector`, `MetricsSnapshot`, `CpuCounters`, `CpuTimes` and `CapacityUsage`. `NativeCollector` implements the lightweight contract separately from `SystemCollector`. For CPU and memory, the Linux adapter reads `/proc/stat` and reuses the `/proc/meminfo` parser. The CLI owns the temporary finite loop, retaining only the previous and current observation. The future reusable sampling engine and history belong to BM-006.
 
 | Metric | Source and formula | Limitations |
 | --- | --- | --- |
@@ -98,9 +98,31 @@ References: [Linux procfs](https://docs.kernel.org/filesystems/proc.html), [Linu
 
 Checked subtraction and addition reject decreasing counters (including iowait), overflow and zero-progress intervals. Changed logical CPU ID sets invalidate aggregate comparisons for that interval; a new logical CPU needs a baseline. A malformed or duplicate CPU row invalidates the CPU source; memory may still be reported. The two sources are independent and may be unavailable separately. If an observation loses a source, the next valid CPU observation starts a new baseline instead of bridging the gap. Memory with invalid or missing totals/available values yields unavailable derived values. No fabricated zero or clamped counter reset. CPU IDs disappearing and reappearing between observations cannot always be detected.
 
-`sample [N]` accepts 1–60 intervals (default 1), prints plain text, flushes each report and exits automatically. No screen redraw, pager, input prompt or continuous background activity. The OS can interrupt the process normally. On Windows the native collector returns `Unsupported` before sleeping. No third-party crate is added. Tests use synthetic fixtures; the native CLI smoke test is finite. BM-003 validation remains pending.
+`sample [N]` accepts 1–60 intervals (default 1), prints plain text, flushes each report and exits automatically. No screen redraw, pager, input prompt or continuous background activity. The OS can interrupt the process normally. On Windows the native collector returns `Unsupported` before sleeping. No third-party crate was added in BM-003. Tests use synthetic fixtures; the native CLI smoke test is finite. BM-003 functional comparison and both CI runs passed ([PR #3](https://github.com/devleo-m/copperlid/pull/3), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49063903822), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49064297591)).
 
 References: [Linux procfs](https://docs.kernel.org/filesystems/proc.html), [proc_stat(5)](https://man7.org/linux/man-pages/man5/proc_stat.5.html), [Rust Instant](https://doc.rust-lang.org/std/time/struct.Instant.html).
+
+## BM-004 storage and network (implementation prepared)
+
+The lightweight metrics snapshot extends the existing collector with independent optional maps keyed by kernel device/interface names. `VolumeCollector` is a separate one-shot contract, never part of the sampling loop. `info` remains the inventory command. The CLI presents sanitized text and avoids aggregating overlapping logical devices or interfaces.
+
+| Metric | Source and formula | Limitations |
+| --- | --- | --- |
+| Disk throughput | `/sys/block/*/stat`: sectors read/written delta times 512 / elapsed seconds | Kernel sector units are 512 bytes, independent of physical/logical block size; excludes loop and RAM disks. Includes logical devices and can double count across layers if summed. |
+| Disk IOPS | Completed reads/writes delta / elapsed seconds | Not application operations, merged operations, discard or flush rates. |
+| Disk identity | `/sys/block/*/diskseq` before/after read | Missing sequence prevents rates; change or negative delta invalidates interval. |
+| Network inventory and counters | `/sys/class/net/*/{ifindex,operstate,carrier_changes,statistics/rx_bytes,statistics/tx_bytes}` | Includes loopback and virtual interfaces. No packet payloads, addresses or MACs. |
+| Network throughput | RX/TX byte deltas / monotonic elapsed seconds | Requires same name and index, unchanged observed link state/carrier changes, nondecreasing counters. Ifindex reuse and unobserved changes cannot be eliminated entirely. |
+| Mounted filesystem list | `/proc/self/mountinfo`, decoded byte paths | Selected types: ext2/3/4, xfs, btrfs, f2fs, vfat, exfat, ntfs3, tmpfs, squashfs, erofs. Remote/FUSE/overlay types and duplicate mount paths excluded. Bind mounts may overlap. |
+| Filesystem total/used/free/available | `statvfs`: blocks, blocks minus free, free, available multiplied by fragment size | Used excludes reserved free blocks. Available is unprivileged free capacity; used percentage is used / (used + available). Checked arithmetic; missing/invalid capacity unavailable. |
+
+All rates are computed with the existing monotonic interval between snapshot starts; independent sysfs reads are sequential, so this is an approximation, not a simultaneous observation. Individual unreadable entries are omitted (an empty map means no readable matching entries); unavailable source maps are `None`. A disappeared entry is not carried forward. A newly observed or incompatible entry has no valid rate. No packet capture, device writes or active network probing occur.
+
+Volume paths are decoded without executing shell code and raw bytes are preserved for the system call. Output uses lossy UTF-8 only for display and sanitizes control characters. Mount changes can race with queries; the filesystem allowlist reduces exposure to remote or userspace filesystem stalls but cannot guarantee a kernel call will return promptly on unhealthy storage. The volume query is explicitly requested and is separate from finite sampling. Paths may contain personal identifiers; review before sharing.
+
+**ADR-0007 (BM-004):** Use Linux-only `rustix = 1.1.5` with `fs` for safe `statvfs` access instead of handwritten unsafe FFI or a shell subprocess. This supersedes the dependency-free initial slice only where needed. Generate and commit `Cargo.lock` with Cargo; keep the application `forbid(unsafe_code)`. Build-time dependency downloads are permitted; no runtime network service is required. Review the resolved dependencies and licenses before acceptance.
+
+References: [Linux I/O statistics](https://docs.kernel.org/admin-guide/iostats.html), [network statistics](https://docs.kernel.org/networking/statistics.html), [mountinfo](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html), [rustix statvfs](https://docs.rs/rustix/latest/rustix/fs/fn.statvfs.html).
 
 ## Measurement rules
 
@@ -129,4 +151,4 @@ Version the toolchain and lockfile. Validate native desktop behavior manually wh
 
 Study the related system concept, specify a small task, implement, test, review and update the roadmap. Keep documentation close to the code and evidence. Contributors and coding agents must not expand scope, redesign the brand, change architectural decisions, add costs or claim unexecuted tests without explicit approval. No feature is complete merely because it compiles.
 
-Ubuntu 24.04.5 x86-64 is the exercised local development environment. Linux and Windows CI passed for BM-001; native Windows collection and UI validation remain pending. BM-002 local verification passed on Ubuntu 24.04.5 x86-64, with successful PR and development CI. BM-003 validation remains pending. Security, testing and compatibility documents can be separated later when they contain real evidence.
+Ubuntu 24.04.5 x86-64 is the exercised local development environment. Linux and Windows CI passed for BM-001; native Windows collection and UI validation remain pending. BM-002 local verification passed on Ubuntu 24.04.5 x86-64, with successful PR and development CI. BM-003 functional comparison and both CI runs passed ([PR #3](https://github.com/devleo-m/copperlid/pull/3), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49063903822), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49064297591)). Security, testing and compatibility documents can be separated later when they contain real evidence.
