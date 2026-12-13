@@ -13,3 +13,9 @@ path = "src/main.rs"
 [dependencies]
 copperlid-core = { path = "../core" }
 copperlid-collectors = { path = "../collectors" }
+
+copperlid-engine = { path = "../engine" }
+copperlid-presentation = { path = "../presentation" }
+
+[dev-dependencies]
+serde_json = "=1.0.157"
