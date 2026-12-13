@@ -1,0 +1,1 @@
+/home/devleo/Documentos/GitHub/Copperlid/target/debug/copperlid: /home/devleo/Documentos/GitHub/Copperlid/crates/cli/src/main.rs /home/devleo/Documentos/GitHub/Copperlid/crates/collectors/src/lib.rs /home/devleo/Documentos/GitHub/Copperlid/crates/collectors/src/linux.rs /home/devleo/Documentos/GitHub/Copperlid/crates/core/src/lib.rs
