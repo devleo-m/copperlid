@@ -1,4 +1,6 @@
-//! Linux physical memory collection using the kernel's procfs interface.
+//! Linux inventory and memory collection using procfs and sysfs.
+
+mod inventory;
 
 use copperlid_core::MemoryInfo;
 use std::io;
@@ -8,9 +10,18 @@ pub(super) fn collect() -> io::Result<copperlid_core::SystemInfo> {
     use std::{env, fs, thread};
 
     let meminfo = fs::read_to_string("/proc/meminfo")?;
+    let (mut cpu, ids) = fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .map_or_else(Default::default, |input| inventory::parse_cpuinfo(&input));
+    cpu.max_frequency_khz = inventory::read_max_frequency(&ids);
+    cpu.caches = inventory::read_caches(&ids);
     Ok(copperlid_core::SystemInfo {
         os: env::consts::OS.into(),
         architecture: env::consts::ARCH.into(),
+        distribution: inventory::read_distribution(),
+        kernel_release: inventory::read_text(std::path::Path::new("/proc/sys/kernel/osrelease")),
+        cpu,
+        block_devices: inventory::read_block_devices(std::path::Path::new("/sys/block")),
         available_parallelism: thread::available_parallelism().ok().map(|n| n.get()),
         memory: parse_meminfo(&meminfo)?,
     })
@@ -22,10 +33,7 @@ fn invalid_data(message: &'static str) -> io::Error {
 
 /// Linux reports these fields in units of 1024 bytes, labeled kB.
 fn parse_meminfo(input: &str) -> io::Result<MemoryInfo> {
-    let mut memory = MemoryInfo {
-        total_bytes: None,
-        available_bytes: None,
-    };
+    let mut memory = MemoryInfo::default();
 
     for line in input.lines() {
         let Some((key, value)) = line.split_once(':') else {
@@ -34,6 +42,8 @@ fn parse_meminfo(input: &str) -> io::Result<MemoryInfo> {
         let field = match key {
             "MemTotal" => &mut memory.total_bytes,
             "MemAvailable" => &mut memory.available_bytes,
+            "SwapTotal" => &mut memory.swap_total_bytes,
+            "SwapFree" => &mut memory.swap_free_bytes,
             _ => continue,
         };
         if field.is_some() {
@@ -78,6 +88,14 @@ mod tests {
         let result = parse_meminfo("HugePages_Total: 0\nMemFree: 10 kB\n").unwrap();
         assert_eq!(result.total_bytes, None);
         assert_eq!(result.available_bytes, None);
+    }
+
+    #[test]
+    fn parses_swap_and_preserves_zero() {
+        let result = parse_meminfo("SwapTotal: 4096 kB\nSwapFree: 0 kB\n").unwrap();
+        assert_eq!(result.swap_total_bytes, Some(4 * 1024 * 1024));
+        assert_eq!(result.swap_free_bytes, Some(0));
+        assert_eq!(result.total_bytes, None);
     }
 
     #[test]

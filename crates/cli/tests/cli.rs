@@ -41,6 +41,10 @@ fn native_info_succeeds() {
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("Operating system:       linux"));
     assert!(text.contains("Total physical memory:"));
+    assert!(text.contains("Distribution:"));
+    assert!(text.contains("Logical CPUs (reported):"));
+    assert!(text.contains("Total swap:"));
+    assert!(text.contains("BLOCK DEVICES"));
 }
 
 #[test]

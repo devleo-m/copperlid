@@ -33,14 +33,112 @@ fn format_bytes(value: Option<u64>) -> String {
     }
 }
 
+fn format_number(value: Option<usize>) -> String {
+    value.map_or_else(|| "Unavailable".into(), |value| value.to_string())
+}
+
+fn format_flag(value: Option<bool>) -> &'static str {
+    match value {
+        Some(true) => "yes",
+        Some(false) => "no",
+        None => "Unavailable",
+    }
+}
+
+/// Prevent control characters in OS-provided strings from affecting the terminal.
+fn safe_text(value: Option<&str>) -> String {
+    value.map_or_else(|| "Unavailable".into(), |text| {
+        text.chars().map(|ch| {
+            if ch.is_control() || matches!(ch, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+                '\u{fffd}'
+            } else {
+                ch
+            }
+        }).collect()
+    })
+}
+
+fn format_cache(bytes: u64) -> String {
+    if bytes >= 1_048_576 {
+        format!("{:.2} MiB", bytes as f64 / 1_048_576.0)
+    } else {
+        format!("{:.2} KiB", bytes as f64 / 1024.0)
+    }
+}
+
 fn write_info(out: &mut impl Write, info: &SystemInfo) -> io::Result<()> {
     writeln!(out, "Copperlid — Understand your machine.")?;
-    writeln!(out, "Operating system:       {}", info.os)?;
-    writeln!(out, "Architecture:           {}", info.architecture)?;
-    let parallelism = info
-        .available_parallelism
-        .map_or_else(|| "Unavailable".into(), |value| value.to_string());
-    writeln!(out, "Available parallelism:  {parallelism}")?;
+    writeln!(out, "\nSYSTEM")?;
+    writeln!(out, "Operating system:       {}", safe_text(Some(&info.os)))?;
+    writeln!(
+        out,
+        "Architecture:           {}",
+        safe_text(Some(&info.architecture))
+    )?;
+    writeln!(
+        out,
+        "Distribution:           {}",
+        safe_text(info.distribution.as_deref())
+    )?;
+    writeln!(
+        out,
+        "Kernel release:         {}",
+        safe_text(info.kernel_release.as_deref())
+    )?;
+
+    writeln!(out, "\nCPU")?;
+    writeln!(
+        out,
+        "Vendor:                 {}",
+        safe_text(info.cpu.vendor.as_deref())
+    )?;
+    writeln!(
+        out,
+        "Model:                  {}",
+        safe_text(info.cpu.model.as_deref())
+    )?;
+    writeln!(
+        out,
+        "Logical CPUs (reported): {}",
+        format_number(info.cpu.logical_cpus)
+    )?;
+    writeln!(
+        out,
+        "Physical cores (reported): {}",
+        format_number(info.cpu.physical_cores)
+    )?;
+    writeln!(
+        out,
+        "CPU packages (reported): {}",
+        format_number(info.cpu.packages)
+    )?;
+    writeln!(
+        out,
+        "Available parallelism:  {}",
+        format_number(info.available_parallelism)
+    )?;
+    let frequency = info.cpu.max_frequency_khz.map_or_else(
+        || "Unavailable".into(),
+        |khz| format!("{:.2} GHz ({khz} kHz)", khz as f64 / 1_000_000.0),
+    );
+    writeln!(out, "Reported maximum clock: {frequency}")?;
+    match &info.cpu.caches {
+        Some(caches) => {
+            for cache in caches {
+                writeln!(
+                    out,
+                    "L{} {} cache: {} ({} instances)",
+                    cache.level,
+                    safe_text(Some(&cache.kind)),
+                    format_cache(cache.total_bytes),
+                    cache.instances
+                )?;
+            }
+        }
+        None => writeln!(out, "CPU caches:             Unavailable")?,
+    }
+
+    writeln!(out, "\nMEMORY")?;
     writeln!(
         out,
         "Total physical memory:  {}",
@@ -51,7 +149,35 @@ fn write_info(out: &mut impl Write, info: &SystemInfo) -> io::Result<()> {
         "Available memory:       {}",
         format_bytes(info.memory.available_bytes)
     )?;
-    writeln!(out, "Read-only | Local | Offline")
+    writeln!(
+        out,
+        "Total swap:             {}",
+        format_bytes(info.memory.swap_total_bytes)
+    )?;
+    writeln!(
+        out,
+        "Free swap:              {}",
+        format_bytes(info.memory.swap_free_bytes)
+    )?;
+
+    writeln!(out, "\nBLOCK DEVICES (capacity, not filesystem usage)")?;
+    match &info.block_devices {
+        None => writeln!(out, "Unavailable")?,
+        Some(devices) if devices.is_empty() => writeln!(out, "No matching devices")?,
+        Some(devices) => {
+            for device in devices {
+                writeln!(
+                    out,
+                    "{}: {} | rotational: {} | removable: {}",
+                    safe_text(Some(&device.name)),
+                    format_bytes(device.size_bytes),
+                    format_flag(device.rotational),
+                    format_flag(device.removable)
+                )?;
+            }
+        }
+    }
+    writeln!(out, "\nRead-only | Local | Offline")
 }
 
 fn run(command: Command, collector: &impl SystemCollector, out: &mut impl Write) -> io::Result<()> {
@@ -86,24 +212,53 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use copperlid_collectors::FakeCollector;
-    use copperlid_core::MemoryInfo;
+    use copperlid_core::{BlockDevice, CpuInfo, MemoryInfo};
 
     #[test]
     fn displays_fixture_without_native_collection() {
         let collector = FakeCollector::new(SystemInfo {
             os: "fixture".into(),
             architecture: "x86_64".into(),
+            distribution: Some("Fixture Linux".into()),
+            kernel_release: None,
             available_parallelism: Some(4),
+            cpu: CpuInfo {
+                logical_cpus: Some(4),
+                physical_cores: Some(2),
+                ..CpuInfo::default()
+            },
             memory: MemoryInfo {
                 total_bytes: Some(1_073_741_824),
                 available_bytes: None,
+                swap_total_bytes: Some(0),
+                ..MemoryInfo::default()
             },
+            block_devices: Some(vec![BlockDevice {
+                name: "testdisk".into(),
+                size_bytes: Some(1_073_741_824),
+                rotational: Some(false),
+                removable: None,
+            }]),
         });
         let mut output = Vec::new();
         run(Command::Info, &collector, &mut output).unwrap();
         let output = String::from_utf8(output).unwrap();
         assert!(output.contains("1.00 GiB (1073741824 bytes)"));
         assert!(output.contains("Unavailable"));
+        assert!(output.contains("Physical cores (reported): 2"));
+        assert!(output.contains("testdisk: 1.00 GiB"));
+        assert!(output.contains("rotational: no | removable: Unavailable"));
+        assert!(output.contains("Fixture Linux"));
+    }
+
+    #[test]
+    fn sanitizes_terminal_text() {
+        assert_eq!(
+            safe_text(Some("test\x1b[31m\n")),
+            "test\u{fffd}[31m\u{fffd}"
+        );
+        assert_eq!(safe_text(Some("normal")), "normal");
+        assert_eq!(safe_text(None), "Unavailable");
     }
 
     #[test]
