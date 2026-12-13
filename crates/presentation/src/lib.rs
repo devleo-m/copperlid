@@ -2,9 +2,9 @@
 #![forbid(unsafe_code)]
 
 pub mod io_view;
+pub mod json_view;
 pub mod process_view;
 pub mod sample;
-pub mod json_view;
 
 pub fn format_bytes(value: Option<u64>) -> String {
     match value {

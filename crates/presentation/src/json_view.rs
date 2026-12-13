@@ -17,14 +17,28 @@ pub fn frame_value(frame: &Frame) -> Value {
     let current = &frame.current.metrics;
     let elapsed = frame.elapsed;
     let cpu = current.cpu.as_ref().map(|cpu| {
-        let logical: Vec<_> = cpu.logical.keys().map(|id| {
-            let percent = if elapsed.is_zero() { None } else { old.cpu.as_ref().and_then(|prev| cpu.logical_utilization_since(prev, *id)) };
-            json!({ "id": id, "utilization_percent": percent })
-        }).collect();
+        let logical: Vec<_> = cpu
+            .logical
+            .keys()
+            .map(|id| {
+                let percent = if elapsed.is_zero() {
+                    None
+                } else {
+                    old.cpu
+                        .as_ref()
+                        .and_then(|prev| cpu.logical_utilization_since(prev, *id))
+                };
+                json!({ "id": id, "utilization_percent": percent })
+            })
+            .collect();
         json!({ "utilization_percent": frame.cpu_percent(), "logical": logical })
     });
-    let ram = current.memory.map(|m| capacity(m.total_bytes, m.available_bytes));
-    let swap = current.memory.map(|m| capacity(m.swap_total_bytes, m.swap_free_bytes));
+    let ram = current
+        .memory
+        .map(|m| capacity(m.total_bytes, m.available_bytes));
+    let swap = current
+        .memory
+        .map(|m| capacity(m.swap_total_bytes, m.swap_free_bytes));
     let disks = current.disks.as_ref().map(|disks| disks.iter().map(|(name, disk)| {
         let rates = old.disks.as_ref().and_then(|old| old.get(name)).and_then(|old| disk.rates_since(*old, elapsed));
         json!({ "name": crate::safe_text(Some(name)), "read_bytes_per_sec": rates.map(|r| r.read_bytes_per_sec), "write_bytes_per_sec": rates.map(|r| r.write_bytes_per_sec), "read_ops_per_sec": rates.map(|r| r.read_ops_per_sec), "write_ops_per_sec": rates.map(|r| r.write_ops_per_sec) })
@@ -61,17 +75,68 @@ pub fn write_json_line(out: &mut impl Write, frame: &Frame) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copperlid_core::{MemoryInfo, metrics::MetricsSnapshot, processes::{ProcessIdentity, ProcessInfo, ProcessSnapshot}};
+    use copperlid_core::{
+        MemoryInfo,
+        metrics::MetricsSnapshot,
+        processes::{ProcessIdentity, ProcessInfo, ProcessSnapshot},
+    };
     use copperlid_engine::Observation;
-    use std::{collections::BTreeMap, sync::Arc, time::{Duration, Instant}};
+    use std::{
+        collections::BTreeMap,
+        sync::Arc,
+        time::{Duration, Instant},
+    };
 
     #[test]
     fn json_is_versioned_minimized_and_preserves_zero_and_null() {
         let at = Instant::now();
-        let previous = Arc::new(Observation { at, metrics: MetricsSnapshot::default(), metrics_error: None, processes: None, processes_error: None });
-        let p = ProcessInfo { identity: ProcessIdentity { pid: 1, start_ticks: 1 }, parent_pid: 0, name: "PRIVATE_NAME".into(), state: 'S', real_uid: Some(1234), resident_bytes: Some(0), age_seconds: Some(1.0), cpu_ticks: 0, observed_at: at };
-        let current = Arc::new(Observation { at, metrics: MetricsSnapshot { memory: Some(MemoryInfo { total_bytes: Some(100), available_bytes: Some(100), ..MemoryInfo::default() }), ..MetricsSnapshot::default() }, metrics_error: None, processes: Some(ProcessSnapshot { processes: BTreeMap::from([(1, p)]), ticks_per_second: 100, skipped: 0 }), processes_error: None });
-        let frame = Frame { sequence: 1, elapsed: Duration::from_secs(1), since_start: Duration::from_secs(1), previous, current, processes_requested: true };
+        let previous = Arc::new(Observation {
+            at,
+            metrics: MetricsSnapshot::default(),
+            metrics_error: None,
+            processes: None,
+            processes_error: None,
+        });
+        let p = ProcessInfo {
+            identity: ProcessIdentity {
+                pid: 1,
+                start_ticks: 1,
+            },
+            parent_pid: 0,
+            name: "PRIVATE_NAME".into(),
+            state: 'S',
+            real_uid: Some(1234),
+            resident_bytes: Some(0),
+            age_seconds: Some(1.0),
+            cpu_ticks: 0,
+            observed_at: at,
+        };
+        let current = Arc::new(Observation {
+            at,
+            metrics: MetricsSnapshot {
+                memory: Some(MemoryInfo {
+                    total_bytes: Some(100),
+                    available_bytes: Some(100),
+                    ..MemoryInfo::default()
+                }),
+                ..MetricsSnapshot::default()
+            },
+            metrics_error: None,
+            processes: Some(ProcessSnapshot {
+                processes: BTreeMap::from([(1, p)]),
+                ticks_per_second: 100,
+                skipped: 0,
+            }),
+            processes_error: None,
+        });
+        let frame = Frame {
+            sequence: 1,
+            elapsed: Duration::from_secs(1),
+            since_start: Duration::from_secs(1),
+            previous,
+            current,
+            processes_requested: true,
+        };
         let mut out = Vec::new();
         write_json_line(&mut out, &frame).unwrap();
         assert_eq!(out.iter().filter(|&&b| b == b'\n').count(), 1);

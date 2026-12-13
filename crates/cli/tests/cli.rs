@@ -57,7 +57,12 @@ fn native_info_reports_unsupported_platform() {
 
 #[test]
 fn sample_rejects_invalid_counts() {
-    for args in [["sample", "0"], ["sample", "61"], ["sample", "bad"], ["sample", "-1"]] {
+    for args in [
+        ["sample", "0"],
+        ["sample", "61"],
+        ["sample", "bad"],
+        ["sample", "-1"],
+    ] {
         let output = copperlid(&args);
         assert_eq!(output.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&output.stderr).contains("--help"));
@@ -110,7 +115,11 @@ fn native_volumes_reports_unsupported_platform() {
 
 #[test]
 fn processes_reject_invalid_arguments() {
-    for args in [&["processes", "bad"][..], &["processes", "pid", ""][..], &["tree", "extra"][..]] {
+    for args in [
+        &["processes", "bad"][..],
+        &["processes", "pid", ""][..],
+        &["tree", "extra"][..],
+    ] {
         assert_eq!(copperlid(args).status.code(), Some(2));
     }
 }
@@ -140,7 +149,13 @@ fn native_processes_and_tree_report_unsupported_platform() {
 
 #[test]
 fn monitor_rejects_invalid_arguments() {
-    for args in [&["monitor", "0"][..], &["monitor", "61"][..], &["monitor", "bad"][..], &["monitor", "1", "bad"][..], &["monitor", "--json", "1"][..]] {
+    for args in [
+        &["monitor", "0"][..],
+        &["monitor", "61"][..],
+        &["monitor", "bad"][..],
+        &["monitor", "1", "bad"][..],
+        &["monitor", "--json", "1"][..],
+    ] {
         assert_eq!(copperlid(args).status.code(), Some(2));
     }
 }
@@ -152,7 +167,10 @@ fn native_monitor_text_and_json_are_finite() {
     assert!(output.status.success());
     let text = String::from_utf8_lossy(&output.stdout);
     assert_eq!(text.matches("SAMPLE 1/1").count(), 1);
-    assert!(text.contains("PID PPID UID STATE CPU% RSS_BYTES AGE_SECONDS NAME") || text.contains("Processes: Unavailable"));
+    assert!(
+        text.contains("PID PPID UID STATE CPU% RSS_BYTES AGE_SECONDS NAME")
+            || text.contains("Processes: Unavailable")
+    );
     let output = copperlid(&["monitor", "1", "--json"]);
     assert!(output.status.success());
     let text = String::from_utf8(output.stdout).unwrap();

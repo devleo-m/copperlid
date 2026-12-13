@@ -1,6 +1,6 @@
 # Copperlid — Architecture
 
-Status: BM-001 and BM-002 validated locally and in Linux/Windows CI and integrated into development. BM-003 validated functionally and in Linux/Windows PR and development CI. BM-004 implementation prepared; validation pending. Initial decisions: 2026-12-12.
+Status: BM-001 and BM-002 validated locally and in Linux/Windows CI and integrated into development. BM-003 validated functionally and in Linux/Windows PR and development CI. BM-004 integrated with local functional checks and Linux/Windows CI passed; independent disk-rate comparison pending. BM-005 validated locally and in Linux/Windows CI. BM-006 implementation prepared; validation pending. Initial decisions: 2026-12-12.
 
 ## Design
 
@@ -53,7 +53,7 @@ Add dated decisions here as needed, including alternatives, reason and consequen
 
 ## Current implementation (BM-001 / BM-002)
 
-`copperlid-cli` depends on `copperlid-core` and `copperlid-collectors`; collectors depend on core. `SystemCollector` provides a synchronous `collect()` contract returning `io::Result<SystemInfo>`. The `info` command remains a one-shot inventory query. BM-003 adds a separate finite `sample` command. The fake collector returns deterministic snapshots. The `NativeCollector` selects Linux at compile time and returns an explicit unsupported error on other systems. Help and version do not require collection. BM-001 was validated on Ubuntu and in CI on Linux and Windows. BM-002 adds optional inventory fields to `SystemInfo`; local validation passed with 19 tests and native-tool comparisons. Its integration and Linux/Windows CI passed: [PR #2](https://github.com/devleo-m/copperlid/pull/2), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49062543208) and [development CI, `18299c9`](https://github.com/devleo-m/copperlid/actions/runs/49062632552).
+`copperlid-cli` depends on `copperlid-core`, `copperlid-collectors`, `copperlid-engine` and `copperlid-presentation` as of BM-006. Collectors and engine depend on core; presentation depends on core and engine. `SystemCollector` provides a synchronous `collect()` contract returning `io::Result<SystemInfo>`. The `info` command remains a one-shot inventory query. BM-003 adds a separate finite `sample` command. The fake collector returns deterministic snapshots. The `NativeCollector` selects Linux at compile time and returns an explicit unsupported error on other systems. Help and version do not require collection. BM-001 was validated on Ubuntu and in CI on Linux and Windows. BM-002 adds optional inventory fields to `SystemInfo`; local validation passed with 19 tests and native-tool comparisons. Its integration and Linux/Windows CI passed: [PR #2](https://github.com/devleo-m/copperlid/pull/2), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49062543208) and [development CI, `18299c9`](https://github.com/devleo-m/copperlid/actions/runs/49062632552).
 
 | Metric | Source and unit | Meaning and limitations |
 | --- | --- | --- |
@@ -86,7 +86,7 @@ References: [Linux procfs](https://docs.kernel.org/filesystems/proc.html), [Linu
 
 ## BM-003 sampling contract (validated)
 
-`copperlid-core::metrics` defines `MetricsCollector`, `MetricsSnapshot`, `CpuCounters`, `CpuTimes` and `CapacityUsage`. `NativeCollector` implements the lightweight contract separately from `SystemCollector`. For CPU and memory, the Linux adapter reads `/proc/stat` and reuses the `/proc/meminfo` parser. The CLI owns the temporary finite loop, retaining only the previous and current observation. The future reusable sampling engine and history belong to BM-006.
+`copperlid-core::metrics` defines `MetricsCollector`, `MetricsSnapshot`, `CpuCounters`, `CpuTimes` and `CapacityUsage`. `NativeCollector` implements the lightweight contract separately from `SystemCollector`. For CPU and memory, the Linux adapter reads `/proc/stat` and reuses the `/proc/meminfo` parser. BM-003 originally used a temporary finite CLI loop. BM-006 replaces that loop with the reusable sampling worker and publishes a previous/current observation pair.
 
 | Metric | Source and formula | Limitations |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Checked subtraction and addition reject decreasing counters (including iowait), 
 
 References: [Linux procfs](https://docs.kernel.org/filesystems/proc.html), [proc_stat(5)](https://man7.org/linux/man-pages/man5/proc_stat.5.html), [Rust Instant](https://doc.rust-lang.org/std/time/struct.Instant.html).
 
-## BM-004 storage and network (implementation prepared)
+## BM-004 storage and network (functionally validated)
 
 The lightweight metrics snapshot extends the existing collector with independent optional maps keyed by kernel device/interface names. `VolumeCollector` is a separate one-shot contract, never part of the sampling loop. `info` remains the inventory command. The CLI presents sanitized text and avoids aggregating overlapping logical devices or interfaces.
 
@@ -120,9 +120,43 @@ All rates are computed with the existing monotonic interval between snapshot sta
 
 Volume paths are decoded without executing shell code and raw bytes are preserved for the system call. Output uses lossy UTF-8 only for display and sanitizes control characters. Mount changes can race with queries; the filesystem allowlist reduces exposure to remote or userspace filesystem stalls but cannot guarantee a kernel call will return promptly on unhealthy storage. The volume query is explicitly requested and is separate from finite sampling. Paths may contain personal identifiers; review before sharing.
 
-**ADR-0007 (BM-004):** Use Linux-only `rustix = 1.1.5` with `fs` for safe `statvfs` access instead of handwritten unsafe FFI or a shell subprocess. This supersedes the dependency-free initial slice only where needed. Generate and commit `Cargo.lock` with Cargo; keep the application `forbid(unsafe_code)`. Build-time dependency downloads are permitted; no runtime network service is required. Review the resolved dependencies and licenses before acceptance.
+**ADR-0007 (BM-004):** Use Linux-only `rustix = 1.1.5` with `fs` for safe `statvfs` access instead of handwritten unsafe FFI or a shell subprocess. This supersedes the dependency-free initial slice only where needed. Generate and commit `Cargo.lock` with Cargo; keep the application `forbid(unsafe_code)`. Build-time dependency downloads are permitted; no runtime network service is required. Preliminary compatibility review found permissive licenses; formal redistribution notice review remains open for BM-012.
 
 References: [Linux I/O statistics](https://docs.kernel.org/admin-guide/iostats.html), [network statistics](https://docs.kernel.org/networking/statistics.html), [mountinfo](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html), [rustix statvfs](https://docs.rs/rustix/latest/rustix/fs/fn.statvfs.html).
+
+## BM-005 process collection (validated)
+
+The separate `ProcessCollector` contract returns a snapshot keyed by visible PID. It is invoked by the finite `processes` and `tree` commands, not by the system-wide `sample` loop. This keeps the current periodic metrics lightweight. BM-006 introduces a combined sampling mode with an optional process scan on each interval; independent per-source cadences remain future optimization.
+
+| Metric | Source and formula | Limitations |
+| --- | --- | --- |
+| PID, parent PID, state, name | `/proc/<pid>/stat` fields 1–4 | `comm` may be truncated and may contain spaces, parentheses or non-UTF-8 bytes; parse the last closing parenthesis and sanitize display. Not executable identity. |
+| Identity | PID and `stat` field 22 (start ticks since boot) | Detects ordinary PID reuse; cannot eliminate all races or equal-tick collisions. |
+| CPU | `stat` fields 14 + 15 (own user/system ticks); delta / clock ticks per second / elapsed monotonic seconds × 100 | 100% = one logical CPU; can exceed 100%; no waited-for child CPU added. Reused PID, invalid delta, changed clock scale and missing baseline invalidate percentage. |
+| Resident memory | `stat` field 24 (RSS pages) × page size | Approximate; shared pages can be counted in multiple processes. Negative, invalid or overflowing values are unavailable. |
+| Real UID | First value of `Uid:` in `/proc/<pid>/status` | Numeric UID only, not effective UID or account name; no NSS lookup. |
+| Age | `/proc/uptime` seconds minus start ticks / clock ticks per second | Approximate, includes elapsed time since start; not CPU time. Uptime read before scan; negative or unavailable result is not fabricated. |
+
+Read `stat` before and after `status` and reject a changed identity. Record the per-process monotonic timestamp immediately before the second stat read; snapshots are not atomic and the UID may change between reads. Restricted/unreadable or vanished entries are skipped and counted when visible to the directory scan; hidden entries cannot be counted. No elevated access, executable path, full arguments, environment variables or process memory are collected. No signals or remediation are issued. Names and PIDs can still be sensitive; review before publishing logs.
+
+`processes [cpu|memory|pid] [QUERY]` uses two snapshots with a nominal one-second sleep, then sorts descending by CPU or RSS (unknown last), or ascending by PID, with PID as tie-breaker. Numeric query matches PID exactly; other queries match a case-insensitive name substring. Output shows at most 30 matching rows and reports the total matching count. `tree` takes one snapshot and traverses parent relationships iteratively, showing orphans and preventing cycles from looping; parents observed to start later than children are not linked. Indentation is capped at 32 levels. No pager, prompt or continuous loop.
+
+**ADR-0008 (BM-005):** Enable `rustix` feature `param` on the existing Linux-only dependency to query clock ticks per second and page size without hardcoded constants or handwritten unsafe code. No new direct dependency. Preserve the generated lockfile; use Cargo to update it only if needed.
+
+References: [proc_pid_stat(5)](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html), [Linux procfs](https://docs.kernel.org/filesystems/proc.html), [rustix param](https://docs.rs/rustix/1.1.5/rustix/param/index.html).
+
+## BM-006 reusable sampling engine (implementation prepared)
+
+**ADR-0009 (BM-006):** Introduce `copperlid-engine` with a single standard-library worker thread and `copperlid-presentation` with shared formatting, process ordering and JSON output. Use `Arc`, `Mutex`, `Condvar` and `JoinHandle` instead of a runtime or unbounded channels. Pin `serde_json = 1.0.157` for JSON encoding rather than handwritten escaping; retain the application-level unsafe prohibition. Verify dependency resolution, compatibility and licenses during the quality gate and formal notice review.
+
+- The engine accepts owned `MetricsCollector + ProcessCollector + Send + 'static` adapters and a validated `Config` (10 ms–60 s interval, default 1 s; 1–120 history points, default 120; optional finite sample count; process collection configurable). Native adapters remain in collectors; fake fixtures are deterministic.
+- The worker reads a baseline and publishes subsequent `Frame` values with monotonic `elapsed` and `since_start`, sequence number, and previous/current immutable `Arc<Observation>`. No native collection or rendering occurs while holding publication state. Collection is sequential, not atomic; when collection exceeds the interval, the worker does not queue missed ticks. A consumer may hold older frames temporarily, but should not accumulate them.
+- `latest()` clones the newest frame reference, `history()` returns a bounded copy of global CPU/RAM/swap percentages, `wait_after()` waits for a newer frame or timeout, `is_finished()` reports worker completion. History deliberately does not retain full process lists or summed device/interface rates, which could double count overlapping devices. Sequence gaps are observable; slow CLI consumers fail explicitly rather than fabricate or silently skip requested samples.
+- Missing maps remain unavailable; a source-level I/O error produces an empty fresh observation with an error kind. A missing process snapshot does not suppress metrics; missing baselines are not bridged. Unsupported metric collection terminates the worker and propagates the error. Worker panics become terminal errors; no automatic restart. `request_stop()` wakes a condition-variable wait, `stop()` joins, and `Drop` stops and joins. Native reads cannot be forcibly interrupted by this contract; a stuck read can delay shutdown. No detached daemon, unbounded queue, persisted history or automatic privilege elevation.
+- `sample [N]` uses the worker with processes disabled. `monitor [N] [--json]` includes processes on the same schedule; both accept 1–60 intervals and default to one. `info`, `volumes`, `processes`, `tree` remain explicit queries; volume queries stay off the periodic path. Text output is moved into presentation with prior regression tests; `process_view::rows` is a reusable ordered/filtered view. Rendering and sorting remain consumer responsibilities. No TUI or GUI dependency yet.
+- JSON Lines schema version 1 emits exactly one object per successfully delivered frame. Includes sequence, monotonic seconds, nullable CPU and per-CPU percentages, capacity quantities, per-device and interface rates, interface counters, process rows with identity/state/RSS/age/CPU, and coarse source errors. Missing values are `null`, empty readable collections `[]`, zero stays numeric. Process names, UIDs, command lines, environment, mount paths, addresses and raw OS error strings are omitted. Device/interface names and process identifiers can still identify local resources; JSON is not guaranteed anonymous. No automatic file or network export. BM-009 owns richer redaction and file export formats.
+
+References: [Rust Condvar](https://doc.rust-lang.org/std/sync/struct.Condvar.html), [serde_json 1.0.157](https://docs.rs/crate/serde_json/1.0.157).
 
 ## Measurement rules
 
@@ -151,4 +185,4 @@ Version the toolchain and lockfile. Validate native desktop behavior manually wh
 
 Study the related system concept, specify a small task, implement, test, review and update the roadmap. Keep documentation close to the code and evidence. Contributors and coding agents must not expand scope, redesign the brand, change architectural decisions, add costs or claim unexecuted tests without explicit approval. No feature is complete merely because it compiles.
 
-Ubuntu 24.04.5 x86-64 is the exercised local development environment. Linux and Windows CI passed for BM-001; native Windows collection and UI validation remain pending. BM-002 local verification passed on Ubuntu 24.04.5 x86-64, with successful PR and development CI. BM-003 functional comparison and both CI runs passed ([PR #3](https://github.com/devleo-m/copperlid/pull/3), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49063903822), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49064297591)). Security, testing and compatibility documents can be separated later when they contain real evidence.
+Ubuntu 24.04.5 x86-64 is the exercised local development environment. Linux and Windows CI passed for BM-001; native Windows collection and UI validation remain pending. BM-002 local verification passed on Ubuntu 24.04.5 x86-64, with successful PR and development CI. BM-003 functional comparison and both CI runs passed ([PR #3](https://github.com/devleo-m/copperlid/pull/3), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49063903822), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49064297591)). BM-004 was functionally exercised on Ubuntu: filesystem capacities matched `df -B1 -l` within one 4096-byte allocation change, interface inventory and byte counters were consistent with `ip -s link`, and three disk/network samples completed. [PR #4](https://github.com/devleo-m/copperlid/pull/4), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49065830453) and [development CI, `49ef7f5`](https://github.com/devleo-m/copperlid/actions/runs/49065903437) passed on Linux and Windows. Independent disk-rate comparison and formal dependency/license notice review remain open. BM-005 passed 60 local tests, formatting, Clippy, release build, process comparisons against `ps` and a finite tree query. PID/PPID/UID/state matched; RSS and age were consistent across separate observations. [PR #5](https://github.com/devleo-m/copperlid/pull/5), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49067620312) and [development CI, `e94a2eb`](https://github.com/devleo-m/copperlid/actions/runs/49067696787) passed on Linux and Windows. BM-006 implementation is prepared; compilation, tests and CI are pending. Security, testing and compatibility documents can be separated later when they contain real evidence.

@@ -1,13 +1,20 @@
 //! Finite, plain-text system resource sampling for the CLI prototype.
 
 use copperlid_core::metrics::{CapacityUsage, CpuTimes, MetricsSnapshot};
-use std::{io::{self, Write}, time::Duration};
+use std::{
+    io::{self, Write},
+    time::Duration,
+};
 
 fn format_percent(value: Option<f64>) -> String {
     value.map_or_else(|| "Unavailable".into(), |value| format!("{value:.2}%"))
 }
 
-fn write_cpu(out: &mut impl Write, previous: Option<&CpuTimes>, current: Option<&CpuTimes>) -> io::Result<()> {
+fn write_cpu(
+    out: &mut impl Write,
+    previous: Option<&CpuTimes>,
+    current: Option<&CpuTimes>,
+) -> io::Result<()> {
     let Some(current) = current else {
         return writeln!(out, "CPU total: Unavailable (source missing or invalid)");
     };
@@ -18,7 +25,9 @@ fn write_cpu(out: &mut impl Write, previous: Option<&CpuTimes>, current: Option<
     writeln!(out, "CPU total: {total}")?;
     for id in current.logical.keys() {
         let usage = match previous {
-            Some(old) if old.logical.contains_key(id) => format_percent(current.logical_utilization_since(old, *id)),
+            Some(old) if old.logical.contains_key(id) => {
+                format_percent(current.logical_utilization_since(old, *id))
+            }
             _ => "Warming up".into(),
         };
         writeln!(out, "CPU {id}: {usage}")?;
@@ -26,16 +35,36 @@ fn write_cpu(out: &mut impl Write, previous: Option<&CpuTimes>, current: Option<
     Ok(())
 }
 
-fn write_capacity(out: &mut impl Write, name: &str, total: Option<u64>, available: Option<u64>) -> io::Result<()> {
+fn write_capacity(
+    out: &mut impl Write,
+    name: &str,
+    total: Option<u64>,
+    available: Option<u64>,
+) -> io::Result<()> {
     let usage = CapacityUsage::from_total_available(total, available);
     writeln!(out, "{name} total: {}", crate::format_bytes(total))?;
     writeln!(out, "{name} available: {}", crate::format_bytes(available))?;
-    writeln!(out, "{name} used: {}", crate::format_bytes(usage.used_bytes))?;
+    writeln!(
+        out,
+        "{name} used: {}",
+        crate::format_bytes(usage.used_bytes)
+    )?;
     writeln!(out, "{name} utilization: {}", format_percent(usage.percent))
 }
 
-pub fn write_sample(out: &mut impl Write, index: usize, count: usize, elapsed: Duration, previous: &MetricsSnapshot, current: &MetricsSnapshot) -> io::Result<()> {
-    writeln!(out, "\nSAMPLE {index}/{count} ({:.3} s)", elapsed.as_secs_f64())?;
+pub fn write_sample(
+    out: &mut impl Write,
+    index: usize,
+    count: usize,
+    elapsed: Duration,
+    previous: &MetricsSnapshot,
+    current: &MetricsSnapshot,
+) -> io::Result<()> {
+    writeln!(
+        out,
+        "\nSAMPLE {index}/{count} ({:.3} s)",
+        elapsed.as_secs_f64()
+    )?;
     if elapsed.is_zero() {
         writeln!(out, "CPU total: Unavailable (invalid interval)")?;
     } else {
@@ -58,8 +87,16 @@ mod tests {
 
     fn snapshot(counters: CpuCounters) -> MetricsSnapshot {
         MetricsSnapshot {
-            cpu: Some(CpuTimes { total: counters, logical: BTreeMap::from([(2, counters)]) }),
-            memory: Some(MemoryInfo { total_bytes: Some(100), available_bytes: Some(25), swap_total_bytes: Some(0), swap_free_bytes: Some(0) }),
+            cpu: Some(CpuTimes {
+                total: counters,
+                logical: BTreeMap::from([(2, counters)]),
+            }),
+            memory: Some(MemoryInfo {
+                total_bytes: Some(100),
+                available_bytes: Some(25),
+                swap_total_bytes: Some(0),
+                swap_free_bytes: Some(0),
+            }),
             ..MetricsSnapshot::default()
         }
     }
