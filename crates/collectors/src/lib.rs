@@ -49,18 +49,23 @@ impl SystemCollector for FakeCollector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use copperlid_core::MemoryInfo;
+    use copperlid_core::{CpuInfo, MemoryInfo};
 
     #[test]
     fn fake_collector_returns_the_same_snapshot() {
         let snapshot = SystemInfo {
             os: "fixture".into(),
             architecture: "x86_64".into(),
+            distribution: None,
+            kernel_release: None,
             available_parallelism: Some(4),
+            cpu: CpuInfo::default(),
             memory: MemoryInfo {
                 total_bytes: Some(1024),
                 available_bytes: None,
+                ..MemoryInfo::default()
             },
+            block_devices: None,
         };
         let collector = FakeCollector::new(snapshot.clone());
         assert_eq!(collector.collect().unwrap(), snapshot);
