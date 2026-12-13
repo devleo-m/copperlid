@@ -1,6 +1,6 @@
 # Copperlid — Architecture
 
-Status: BM-001 validated locally and in Linux/Windows CI; BM-002 inventory changes pending validation. Initial decisions: 2026-12-12.
+Status: BM-001 and BM-002 validated locally and in Linux/Windows CI and integrated into development. BM-003 sampling implementation prepared; validation pending. Initial decisions: 2026-12-12.
 
 ## Design
 
@@ -53,7 +53,7 @@ Add dated decisions here as needed, including alternatives, reason and consequen
 
 ## Current implementation (BM-001 / BM-002)
 
-`copperlid-cli` depends on `copperlid-core` and `copperlid-collectors`; collectors depend on core. `SystemCollector` provides a synchronous `collect()` contract returning `io::Result<SystemInfo>`. The initial CLI is a one-shot query, not a sampling loop. The fake collector returns deterministic snapshots. The `NativeCollector` selects Linux at compile time and returns an explicit unsupported error on other systems. Help and version do not require collection. BM-001 was validated on Ubuntu and in CI on Linux and Windows. BM-002 adds optional inventory fields to `SystemInfo`; local validation passed with 19 tests and native-tool comparisons. Its pull request CI and integration remain pending.
+`copperlid-cli` depends on `copperlid-core` and `copperlid-collectors`; collectors depend on core. `SystemCollector` provides a synchronous `collect()` contract returning `io::Result<SystemInfo>`. The `info` command remains a one-shot inventory query. BM-003 adds a separate finite `sample` command. The fake collector returns deterministic snapshots. The `NativeCollector` selects Linux at compile time and returns an explicit unsupported error on other systems. Help and version do not require collection. BM-001 was validated on Ubuntu and in CI on Linux and Windows. BM-002 adds optional inventory fields to `SystemInfo`; local validation passed with 19 tests and native-tool comparisons. Its integration and Linux/Windows CI passed: [PR #2](https://github.com/devleo-m/copperlid/pull/2), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49062543208) and [development CI, `18299c9`](https://github.com/devleo-m/copperlid/actions/runs/49062632552).
 
 | Metric | Source and unit | Meaning and limitations |
 | --- | --- | --- |
@@ -63,11 +63,11 @@ Add dated decisions here as needed, including alternatives, reason and consequen
 | Total physical memory | `/proc/meminfo` `MemTotal`, bytes | Usable memory reported by Linux; not necessarily installed RAM. Kernel values labeled `kB` are multiplied by 1024. |
 | Available memory | `/proc/meminfo` `MemAvailable`, bytes | Kernel estimate of memory usable for new applications without swapping, not the same as `MemFree`. May be absent. |
 
-All measurements are read on explicit invocation of `info`, without privilege elevation. The parser ignores unrelated fields, reports absent values as `None`, rejects malformed or duplicate relevant fields and uses checked arithmetic. An inaccessible procfs or invalid relevant field produces a collection error. Memory figures describe the procfs view and may differ from container memory limits. The CLI displays exact bytes and rounded GiB. These observations help establish a system baseline for defensive investigations; they are not evidence of compromise in isolation.
+Inventory measurements are read on explicit invocation of `info`, without privilege elevation. The parser ignores unrelated fields, reports absent values as `None`, rejects malformed or duplicate relevant fields and uses checked arithmetic. An inaccessible procfs or invalid relevant field produces a collection error. Memory figures describe the procfs view and may differ from container memory limits. The CLI displays exact bytes and rounded GiB. These observations help establish a system baseline for defensive investigations; they are not evidence of compromise in isolation.
 
 References: [Linux procfs documentation](https://docs.kernel.org/filesystems/proc.html), [Rust available_parallelism](https://doc.rust-lang.org/std/thread/fn.available_parallelism.html), [Rust 1.100.1 release](https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/).
 
-## BM-002 inventory sources (locally validated)
+## BM-002 inventory sources (validated)
 
 | Metric | Source and unit | Meaning and limitations |
 | --- | --- | --- |
@@ -83,6 +83,24 @@ References: [Linux procfs documentation](https://docs.kernel.org/filesystems/pro
 No runtime dependencies, shell commands or privileges are required. `/proc/meminfo` remains the required source; its access or relevant parse errors fail the snapshot. Other sources are best effort; optional fields and inventories report unavailable rather than fabricated zeros. Inventory is not an atomic system-wide snapshot, and CPU/device hotplug may affect it. OS strings are sanitized at terminal presentation. Source data are never transmitted automatically.
 
 References: [Linux procfs](https://docs.kernel.org/filesystems/proc.html), [Linux CPU frequency scaling](https://docs.kernel.org/admin-guide/pm/cpufreq.html), [Linux sysfs ABI](https://docs.kernel.org/admin-guide/abi-stable.html), [os-release](https://www.freedesktop.org/software/systemd/man/latest/os-release.html).
+
+## BM-003 sampling contract (implementation prepared)
+
+`copperlid-core::metrics` defines `MetricsCollector`, `MetricsSnapshot`, `CpuCounters`, `CpuTimes` and `CapacityUsage`. `NativeCollector` implements the lightweight contract separately from `SystemCollector`. The Linux adapter reads `/proc/stat` and reuses the `/proc/meminfo` parser. The CLI owns the temporary finite loop, retaining only the previous and current observation. The future reusable sampling engine and history belong to BM-006.
+
+| Metric | Source and formula | Limitations |
+| --- | --- | --- |
+| CPU counters | `/proc/stat`: aggregate `cpu` and individual `cpuN`; first eight counters in common USER_HZ units | IDs are not assumed contiguous. Guest and guest_nice are already accounted for in user and nice, so are excluded from the sum. Eight fields are required for the supported modern Linux target. |
+| CPU non-idle percentage | `100 * (delta_total - delta_idle - delta_iowait) / delta_total` | Includes steal, so it is not strictly execution time in a VM. Iowait is an approximate kernel counter and can decrease. Aggregate uses the kernel aggregate row, not an arithmetic average of logical CPU percentages. |
+| RAM use | `MemTotal - MemAvailable`; percentage relative to `MemTotal` | Estimated memory not readily available; not a sum of process RSS. |
+| Swap use | `SwapTotal - SwapFree`; percentage relative to `SwapTotal` | Zero configured swap is valid; percentage is undefined when total is zero. |
+| Interval | `std::time::Instant` at start of each observation; nominal one-second sleep | Display actual elapsed time; scheduling, reads and output can extend it. CPU ratios use counter deltas, not wall-clock seconds. |
+
+Checked subtraction and addition reject decreasing counters (including iowait), overflow and zero-progress intervals. Changed logical CPU ID sets invalidate aggregate comparisons for that interval; a new logical CPU needs a baseline. A malformed or duplicate CPU row invalidates the CPU source; memory may still be reported. The two sources are independent and may be unavailable separately. If an observation loses a source, the next valid CPU observation starts a new baseline instead of bridging the gap. Memory with invalid or missing totals/available values yields unavailable derived values. No fabricated zero or clamped counter reset. CPU IDs disappearing and reappearing between observations cannot always be detected.
+
+`sample [N]` accepts 1–60 intervals (default 1), prints plain text, flushes each report and exits automatically. No screen redraw, pager, input prompt or continuous background activity. The OS can interrupt the process normally. On Windows the native collector returns `Unsupported` before sleeping. No third-party crate is added. Tests use synthetic fixtures; the native CLI smoke test is finite. BM-003 validation remains pending.
+
+References: [Linux procfs](https://docs.kernel.org/filesystems/proc.html), [proc_stat(5)](https://man7.org/linux/man-pages/man5/proc_stat.5.html), [Rust Instant](https://doc.rust-lang.org/std/time/struct.Instant.html).
 
 ## Measurement rules
 
@@ -111,4 +129,4 @@ Version the toolchain and lockfile. Validate native desktop behavior manually wh
 
 Study the related system concept, specify a small task, implement, test, review and update the roadmap. Keep documentation close to the code and evidence. Contributors and coding agents must not expand scope, redesign the brand, change architectural decisions, add costs or claim unexecuted tests without explicit approval. No feature is complete merely because it compiles.
 
-Ubuntu 24.04.5 x86-64 is the exercised local development environment. Linux and Windows CI passed for BM-001; native Windows collection and UI validation remain pending. BM-002 local verification passed on Ubuntu 24.04.5 x86-64; CI and integration remain pending. Security, testing and compatibility documents can be separated later when they contain real evidence.
+Ubuntu 24.04.5 x86-64 is the exercised local development environment. Linux and Windows CI passed for BM-001; native Windows collection and UI validation remain pending. BM-002 local verification passed on Ubuntu 24.04.5 x86-64, with successful PR and development CI. BM-003 validation remains pending. Security, testing and compatibility documents can be separated later when they contain real evidence.
