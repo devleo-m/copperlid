@@ -97,6 +97,11 @@ validate() {
         run 'CLI version' cargo run --release --locked -p copperlid-cli -- --version
         run 'CLI help' cargo run --release --locked -p copperlid-cli -- --help
         run 'CLI monitor (one finite sample)' cargo run --release --locked -p copperlid-cli -- monitor 1
+        run 'Summary JSON Lines export' cargo run --release --locked -p copperlid-cli -- export json 2
+        run 'Summary CSV export' cargo run --release --locked -p copperlid-cli -- export csv 2
+        run 'Educational guide (English)' cargo run --release --locked -p copperlid-cli -- guide en
+        run 'Educational guide (Portuguese)' cargo run --release --locked -p copperlid-cli -- guide pt-BR
+        run 'Educational guide (Spanish)' cargo run --release --locked -p copperlid-cli -- guide es
         if [[ -f crates/gui/Cargo.toml ]]; then
             run 'GUI help (no window)' cargo run --release --locked -p copperlid-gui -- --help
             run 'GUI version (no window)' cargo run --release --locked -p copperlid-gui -- --version
