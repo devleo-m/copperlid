@@ -75,3 +75,11 @@ PR #16 passed Linux CI and resolved the three reported unsoundness warnings. PR 
 - [ ] Build and verify a private archive of both Linux x86-64 binaries, original project license, candidate third-party notices and SHA-256. Test extracted CLI/GUI headless commands and minimized exports; measure test-owned GUI and TUI without manual PIDs. Record failures and pending review honestly.
 - [ ] Resolve missing license texts from exact upstream package revisions, applicable notices/fonts and native library obligations. Record acceptance or remediation of residual maintenance warnings; retain fresh unsuppressed audit and review normal exit, longer stability, and clean-machine compatibility.
 - [ ] After the preceding gates pass, prepare a separately approved public artifact and GitHub release. No public release in this candidate task. BM-014 follows release preparation; no new application features or Windows support.
+
+### BM-013-R1 — Close missing notice evidence and prepare release review
+
+PR #18 integrated the private candidate tooling. The maintainer reported 35 automated checks passed, zero failed and one optional APT skip; the candidate archive, extracted smoke and two idle interface measurements passed. The TUI observed 4.517% of one logical CPU and 4.191 MiB median RSS; GUI observed 9.842% and 91.309 MiB over 120 seconds each, without elevated privileges. Normal GUI close and long-run leak freedom were not verified. Ten of 195 selected external packages lacked candidate notices. See [release review](docs/RELEASE-0.1.0.md) for the remaining release decision.
+
+- [ ] Verify pinned upstream text recovery for the ten packages and the embedded fonts; retain byte hashes and upstream provenance. Do not conflate recovered texts with final legal review.
+- [ ] Verify normal quality gate and isolated Ubuntu headless CI smoke; retain the prior idle evidence and document remaining GUI/long-run limitations.
+- [ ] Review the completed notice inventory and residual RustSec warnings; explicitly approve the release artifact and source revision before distributing it. BM-014 educational work may proceed without expanding application scope.
