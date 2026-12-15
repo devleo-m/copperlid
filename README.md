@@ -208,7 +208,7 @@ Design references: [GNOME HIG](https://developer.gnome.org/hig/), [Plasma System
 
 ## Next milestone
 
-The maintainer accepted UX-R2 as an early prototype. Further visual refinements are deferred until after the first release. Complete BM-009-C validation, then proceed to Linux quality/security, release and educational tasks.
+The maintainer accepted UX-R2 as an early prototype. Further visual refinements are deferred until after the first release. BM-009-C is integrated and validated. BM-012 collects local quality/security evidence before Linux release and educational tasks.
 
 ## License
 
@@ -220,4 +220,15 @@ The maintainer accepted UX-R2 as an early prototype. Further visual refinements 
 
 Use `copperlid --lang pt-BR info`, `copperlid --lang es tui` or `copperlid --lang en --help`. English remains the default. The flag precedes the command. In TUI, press `l` to cycle English, Brazilian Portuguese and Spanish for the current session. `guide` uses the selected language unless an explicit guide code is provided. Command names, units, decimal-point formatting, native identifiers, OS-provided errors and machine-readable JSON/CSV fields remain stable.
 
-UX-R2: [PR #13](https://github.com/devleo-m/copperlid/pull/13), [post-merge CI](https://github.com/devleo-m/copperlid/actions/runs/49455815288): Linux passed; Windows failed the educational-topic test (blank-line parsing). Local Linux: 98 tests, 30 checks, zero failures. BM-009-C normalizes CRLF and narrows required CI to Linux. New validation pending.
+UX-R2: [PR #13](https://github.com/devleo-m/copperlid/pull/13), [post-merge CI](https://github.com/devleo-m/copperlid/actions/runs/49455815288): Linux passed; Windows failed the educational-topic test (blank-line parsing). Local Linux: 98 tests, 30 checks, zero failures. BM-009-C normalizes CRLF and narrows required CI to Linux. BM-009-C: [PR #14](https://github.com/devleo-m/copperlid/pull/14), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49458061658) passed 102 Rust tests on Linux; [post-merge CI](https://github.com/devleo-m/copperlid/actions/runs/49458191143) succeeded. The maintainer confirmed the terminal languages manually.
+
+## Local quality and security evidence (BM-012)
+
+Development tools only: Python 3.11+ standard library on Linux, no new application dependency. Run `bash script/copperlid-validate.sh` as your normal user. This builds locked release binaries, runs Rust and Python tests, then collects a short local baseline with `script/copperlid_quality.py`. It writes a separate ignored `document/report-<branch>-quality.md` (slashes in branch names become hyphens). Review it alongside the standard validation report before sharing.
+
+- The baseline checks summary JSON/CSV fields, types and capacity arithmetic across the three supported locales, samples the finite CLI monitor through `/proc`, checks its observed UIDs and effective capabilities, and inventories Cargo dependency/license declarations offline where available. Native identifiers are not included in summary-export evidence. A successful baseline is not security clearance.
+- For an explicit RustSec scan, install a reviewed version of [cargo-audit](https://rustsec.org/) as a developer tool (`cargo install cargo-audit --locked`, which does not itself pin the tool version), then run `python3 -B script/copperlid_quality.py --audit`. This may access the network; the script never installs tools. Missing tools, unavailable metadata, scan errors and warnings remain pending; known vulnerability entries fail the check. An explicitly requested but incomplete advisory scan exits 2. Review the advisory database freshness, relevance, dependency updates and native system libraries separately.
+- To measure a running release GUI or TUI without terminating it, start the application normally, find its PID with `pgrep -x copperlid-gui` or `pgrep -x copperlid`, then run `python3 -B script/copperlid_quality.py --pid PID --duration 30` from a second terminal, substituting the actual PID. The binary identity and observed UID/capabilities are checked. The report is named `report-<branch>-quality-pid-<PID>.md`.
+- CPU percent uses one logical processor as 100%; sampled RSS is approximate, is not exclusive memory and is not a heap-leak detector. Compare idle and interaction runs, note workload/display environment, repeat measurements and close the app normally. A short baseline cannot prove long-run stability. Performance limits and final redistribution notices require maintainer review before release.
+
+The tool uses the already built release binaries from Cargo's configured target directory. Rebuild after edits. Native measurements, vulnerability findings, license decisions, and manual UI/long-run evidence are still pending until actual reports are collected. CI runs the deterministic tooling tests, not machine-specific performance gates.
