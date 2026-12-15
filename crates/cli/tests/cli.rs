@@ -201,3 +201,138 @@ fn tui_rejects_extra_arguments_and_noninteractive_input() {
     let text = String::from_utf8_lossy(&output.stderr);
     assert!(text.contains("interactive terminal") || text.contains("only on Linux"));
 }
+
+#[test]
+fn guides_are_localized_and_require_no_native_collection() {
+    for (code, heading) in [
+        ("en", "QUICK GUIDE"),
+        ("pt-BR", "GUIA RÁPIDO"),
+        ("es", "GUÍA RÁPIDA"),
+    ] {
+        let output = copperlid(&["guide", code]);
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains(heading));
+    }
+    assert!(copperlid(&["guide"]).status.success());
+    assert_eq!(copperlid(&["guide", "fr"]).status.code(), Some(2));
+}
+
+#[test]
+fn export_rejects_invalid_arguments() {
+    for args in [
+        &["export"][..],
+        &["export", "xml"][..],
+        &["export", "json", "0"][..],
+        &["export", "csv", "61"][..],
+        &["export", "csv", "1", "extra"][..],
+    ] {
+        let result = copperlid(args);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn native_summary_exports_are_finite_and_machine_readable() {
+    let result = copperlid(&["export", "json", "2"]);
+    assert!(result.status.success());
+    let text = String::from_utf8(result.stdout).unwrap();
+    let values: Vec<serde_json::Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(values.len(), 2);
+    for (index, value) in values.iter().enumerate() {
+        let map = value.as_object().unwrap();
+        assert_eq!(map.len(), 20);
+        assert!(
+            map.values()
+                .all(|v| v.is_number() || v.is_boolean() || v.is_null())
+        );
+        assert_eq!(value["schema_version"], 1);
+        assert_eq!(value["sequence"], (index + 1) as u64);
+    }
+    let result = copperlid(&["export", "csv"]);
+    assert!(result.status.success());
+    let text = String::from_utf8(result.stdout).unwrap();
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].starts_with("schema_version,sequence,"));
+    assert_eq!(lines[1].split(',').count(), 20);
+}
+
+#[test]
+#[cfg(not(target_os = "linux"))]
+fn native_summary_export_reports_unsupported_without_partial_header() {
+    for format in ["json", "csv"] {
+        let result = copperlid(&["export", format]);
+        assert_eq!(result.status.code(), Some(1));
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[test]
+fn language_flag_localizes_help_guide_and_argument_errors() {
+    for (code, help, guide, invalid) in [
+        (
+            "pt-BR",
+            "Uso: copperlid",
+            "GUIA RÁPIDO",
+            "comando desconhecido",
+        ),
+        ("es", "Uso: copperlid", "GUÍA RÁPIDA", "comando desconocido"),
+    ] {
+        let output = copperlid(&["--lang", code, "--help"]);
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains(help));
+        let output = copperlid(&["--lang", code, "guide"]);
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains(guide));
+        let output = copperlid(&["--lang", code, "unknown"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains(invalid));
+    }
+    let output = copperlid(&["--lang", "es", "guide", "en"]);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("QUICK GUIDE"));
+    for args in [&["--lang"][..], &["--lang", "fr", "--help"][..]] {
+        let output = copperlid(args);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn localized_text_and_machine_readable_exports() {
+    let output = copperlid(&["--lang", "pt-BR", "info"]);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Sistema operacional:"));
+    let output = copperlid(&["--lang", "es", "sample", "1"]);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("MUESTRA 1/1"));
+    let output = copperlid(&["--lang", "pt-BR", "export", "json"]);
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json.as_object().unwrap().len(), 20);
+    assert_eq!(json["schema_version"], 1);
+    assert!(
+        json.as_object()
+            .unwrap()
+            .values()
+            .all(|v| v.is_number() || v.is_null() || v.is_boolean())
+    );
+    let output = copperlid(&["--lang", "es", "export", "csv"]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        text.lines().next().unwrap(),
+        copperlid_presentation::export::COLUMNS.join(",")
+    );
+    let output = copperlid(&["--lang", "pt-BR", "monitor", "1", "--json"]);
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["schema_version"], 1);
+    assert!(json.get("cpu").is_some());
+}

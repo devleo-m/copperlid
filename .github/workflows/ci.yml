@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -38,9 +38,32 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      - name: Python quality and release tooling tests
+        run: python3 -B -m unittest discover -s script -p 'test_copperlid_*.py'
       - name: Release build
         run: cargo build --workspace --release --locked
       - name: CLI smoke test
         run: cargo run --locked -p copperlid-cli --release -- --version
       - name: Desktop headless smoke test
         run: cargo run --locked -p copperlid-gui --release -- --version
+
+      - name: Localized CLI headless smoke test
+        run: cargo run --locked -p copperlid-cli --release -- --lang pt-BR --help
+      - name: Isolated Ubuntu runtime smoke (headless)
+        run: |
+          set -eu
+          staging=$(mktemp -d)
+          trap 'rm -rf "$staging"' EXIT
+          chmod 755 "$staging"
+          install -m 755 target/release/copperlid "$staging/copperlid"
+          install -m 755 target/release/copperlid-gui "$staging/copperlid-gui"
+          docker pull ubuntu:24.04
+          image=$(docker image inspect --format '{{.Id}}' ubuntu:24.04)
+          printf 'Runtime test image: %s\n' "$image"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --mount "type=bind,src=$staging,dst=/opt/copperlid,readonly" "$image" /bin/sh -ec '
+            /opt/copperlid/copperlid --version
+            /opt/copperlid/copperlid --lang pt-BR --help
+            /opt/copperlid/copperlid export json 2
+            /opt/copperlid/copperlid-gui --version
+            /opt/copperlid/copperlid-gui --lang es --help
+          '

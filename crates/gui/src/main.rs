@@ -1,20 +1,43 @@
 //! Native desktop entry point. Headless arguments never initialize graphics.
 #![forbid(unsafe_code)]
 
+mod brand;
 mod dashboard;
+mod localize;
 mod widgets;
 
 use copperlid_collectors::NativeCollector;
 use copperlid_engine::{Config, Engine};
+use copperlid_presentation::locale::Language;
 use eframe::egui;
+use localize::tr;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    match args.as_slice() {
+    let (language, args) = match args.as_slice() {
+        [flag, code, rest @ ..] if flag == "--lang" => {
+            let Some(language) = code.to_str().and_then(Language::parse) else {
+                eprintln!("copperlid-gui: invalid language; use en, pt-BR or es");
+                return ExitCode::from(2);
+            };
+            (language, rest)
+        }
+        _ => (Language::English, args.as_slice()),
+    };
+    localize::with_language(language, || run(language, args))
+}
+
+fn run(language: Language, args: &[std::ffi::OsString]) -> ExitCode {
+    match args {
         [arg] if arg == "--help" || arg == "-h" => {
             println!(
-                "Copperlid desktop — Understand your machine.\n\nUsage: copperlid-gui [--help | --version]\nNative collection: Linux. Close the window to exit."
+                "{}",
+                tr(
+                    "Copperlid desktop — Understand your machine.\n\nUsage: copperlid-gui [--lang en|pt-BR|es] [--help | --version]\nNative collection: Linux. Close the window to exit.",
+                    "Copperlid desktop — Entenda sua máquina.\n\nUso: copperlid-gui [--lang en|pt-BR|es] [--help | --version]\nColeta nativa: Linux. Feche a janela para sair.",
+                    "Copperlid desktop — Comprende tu equipo.\n\nUso: copperlid-gui [--lang en|pt-BR|es] [--help | --version]\nRecopilación nativa: Linux. Cierra la ventana para salir.",
+                )
             );
             return ExitCode::SUCCESS;
         }
@@ -24,17 +47,32 @@ fn main() -> ExitCode {
         }
         [] => {}
         _ => {
-            eprintln!("copperlid-gui: invalid arguments; use --help");
+            eprintln!(
+                "copperlid-gui: {}",
+                tr(
+                    "invalid arguments; use --help",
+                    "argumentos inválidos; use --help",
+                    "argumentos no válidos; usa --help"
+                )
+            );
             return ExitCode::from(2);
         }
     }
     if !cfg!(target_os = "linux") {
-        eprintln!("copperlid-gui: native collection is currently supported only on Linux");
+        eprintln!(
+            "copperlid-gui: {}",
+            tr(
+                "native collection is currently supported only on Linux",
+                "coleta nativa disponível apenas no Linux",
+                "recopilación nativa disponible solo en Linux"
+            )
+        );
         return ExitCode::FAILURE;
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1200.0, 800.0])
+            .with_icon(brand::window_icon())
+            .with_inner_size([1320.0, 880.0])
             .with_min_inner_size([760.0, 480.0]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
@@ -42,10 +80,10 @@ fn main() -> ExitCode {
     let result = eframe::run_native(
         "Copperlid",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             widgets::apply_theme(&cc.egui_ctx, true);
             let engine = Engine::start(NativeCollector, Config::default())?;
-            Ok(Box::new(dashboard::Desktop::new(engine)))
+            Ok(Box::new(dashboard::Desktop::new(engine, language)))
         }),
     );
     match result {

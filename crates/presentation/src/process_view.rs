@@ -1,5 +1,6 @@
 //! Finite process listing and best-effort parent tree.
 
+use crate::{locale::tr, localized_writeln as lw};
 use copperlid_core::processes::{ProcessInfo, ProcessSnapshot, tree_order};
 use std::{
     cmp::Ordering,
@@ -86,31 +87,60 @@ pub fn write_list(
     query: Option<&str>,
 ) -> io::Result<()> {
     let rows = rows(old, current, sort, query);
-    writeln!(out, "Copperlid — Process sample")?;
     writeln!(
         out,
-        "Read-only | Local | Offline | CPU: 100% = one logical CPU"
+        "{}",
+        tr(
+            "Copperlid — Process sample",
+            "Copperlid — Amostra de processos",
+            "Copperlid — Muestra de procesos"
+        )
     )?;
     writeln!(
         out,
+        "{}",
+        tr(
+            "Read-only | Local | Offline | CPU: 100% = one logical CPU",
+            "Somente leitura | Local | Offline | CPU: 100% = uma CPU lógica",
+            "Solo lectura | Local | Sin conexión | CPU: 100% = una CPU lógica"
+        )
+    )?;
+    lw!(
+        out,
         "Visible: {} | Skipped: {} | Matching: {} | Showing: {}",
+        "Visíveis: {} | Ignorados: {} | Correspondentes: {} | Exibidos: {}",
+        "Visibles: {} | Omitidos: {} | Coincidentes: {} | Mostrados: {}",
         current.processes.len(),
         current.skipped,
         rows.len(),
         rows.len().min(30)
     )?;
-    writeln!(out, "PID PPID UID STATE CPU% RSS_BYTES AGE_SECONDS NAME")?;
+    writeln!(
+        out,
+        "{}",
+        tr(
+            "PID PPID UID STATE CPU% RSS_BYTES AGE_SECONDS NAME",
+            "PID PPID UID ESTADO CPU% RSS_BYTES IDADE_SEGUNDOS NOME",
+            "PID PPID UID ESTADO CPU% RSS_BYTES EDAD_SEGUNDOS NOMBRE"
+        )
+    )?;
     for (p, cpu) in rows.into_iter().take(30) {
-        let cpu = cpu.map_or_else(|| "Unavailable".into(), |v| format!("{v:.2}"));
-        let age = p
-            .age_seconds
-            .map_or_else(|| "Unavailable".into(), |v| format!("{v:.1}"));
-        let uid = p
-            .real_uid
-            .map_or_else(|| "Unavailable".into(), |v| v.to_string());
-        let rss = p
-            .resident_bytes
-            .map_or_else(|| "Unavailable".into(), |v| v.to_string());
+        let cpu = cpu.map_or_else(
+            || tr("Unavailable", "Indisponível", "No disponible").into(),
+            |v| format!("{v:.2}"),
+        );
+        let age = p.age_seconds.map_or_else(
+            || tr("Unavailable", "Indisponível", "No disponible").into(),
+            |v| format!("{v:.1}"),
+        );
+        let uid = p.real_uid.map_or_else(
+            || tr("Unavailable", "Indisponível", "No disponible").into(),
+            |v| v.to_string(),
+        );
+        let rss = p.resident_bytes.map_or_else(
+            || tr("Unavailable", "Indisponível", "No disponible").into(),
+            |v| v.to_string(),
+        );
         writeln!(
             out,
             "{} {} {uid} {} {cpu} {rss} {age} {}",
@@ -124,14 +154,29 @@ pub fn write_list(
 }
 
 pub fn write_tree(out: &mut impl Write, snapshot: &ProcessSnapshot) -> io::Result<()> {
-    writeln!(out, "Copperlid — Process tree")?;
     writeln!(
         out,
-        "Read-only | Local | Offline | Parent relationships are best effort"
+        "{}",
+        tr(
+            "Copperlid — Process tree",
+            "Copperlid — Árvore de processos",
+            "Copperlid — Árbol de procesos"
+        )
     )?;
     writeln!(
         out,
+        "{}",
+        tr(
+            "Read-only | Local | Offline | Parent relationships are best effort",
+            "Somente leitura | Local | Offline | Relações de parentesco aproximadas",
+            "Solo lectura | Local | Sin conexión | Relaciones de parentesco aproximadas"
+        )
+    )?;
+    lw!(
+        out,
         "Visible: {} | Skipped: {}",
+        "Visíveis: {} | Ignorados: {}",
+        "Visibles: {} | Omitidos: {}",
         snapshot.processes.len(),
         snapshot.skipped
     )?;

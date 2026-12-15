@@ -1,0 +1,137 @@
+Copperlid — Entenda sua máquina.
+
+GUIA RÁPIDO (Português brasileiro)
+
+CPU — A utilização da CPU é a parcela do tempo medido nos contadores que não é ociosa nem de espera de E/S, incluindo steal. Para processos, 100% representa uma CPU lógica; processos com várias threads podem ultrapassar esse valor.
+RAM — A memória usada é o total menos a disponível. A disponível é a estimativa do kernel de memória utilizável sem recorrer à swap. RSS é a memória residente de um processo e pode incluir páginas compartilhadas; não some RSS para estimar memória exclusiva.
+SWAP — Espaço usado por páginas de memória fora da RAM física. Uso elevado, sozinho, não comprova pressão de memória atual; compare a atividade e a RAM disponível ao longo do tempo.
+ARMAZENAMENTO — Capacidade é espaço; E/S é atividade. IOPS significa operações de E/S por segundo, não taxa de transferência. O espaço disponível pode excluir blocos reservados. Não some dispositivos ou montagens sobrepostos.
+REDE — RX e TX são bytes recebidos e transmitidos. As taxas incluem tráfego local e virtual, não apenas Internet. Não some interfaces sobrepostas.
+PROCESSOS — O PID identifica um processo em determinado momento e pode ser reutilizado. Copperlid também verifica o instante de início em ticks. Relações entre pais e filhos são aproximadas, não um histórico de eventos. Consumo de recursos não identifica, sozinho, processos maliciosos.
+INDISPONÍVEL — Uma medida ausente não é zero. Taxas exigem uma amostra anterior válida e tempo decorrido; lacunas não são preenchidas com valores inventados.
+
+EXPORTAÇÃO E PRIVACIDADE
+copperlid export json 3  — três registros resumidos JSON Lines
+copperlid export csv 3   — um cabeçalho CSV e três registros resumidos
+copperlid monitor 3 --json — JSON Lines detalhado local; inclui identificadores locais
+O resumo exclui nomes, PID, UID, caminhos, identificadores de interfaces e linhas detalhadas. Mesmo métricas agregadas podem revelar padrões de atividade. Revise os dados antes de compartilhá-los. JSON null e células CSV vazias significam indisponível; zero é um valor real. Redirecione a saída para um arquivo somente quando desejar salvá-la. Não há envio automático.
+
+LABORATÓRIO — Investigações por evidências
+Você assume o papel de analista SOC N1. Casos A/B são dados de treinamento (LAB-09 usa evidência histórica adaptada); não são alertas do Copperlid. Primeiro leia somente A, faça cálculos e registre hipóteses, confiança e evidências faltantes. Depois revele B e revise a decisão. Só então consulte a resolução. Use sua máquina ou ambiente autorizado para as práticas manuais; não use sudo, não altere serviços e não compartilhe evidências reais. Se o comando não existir, registre a limitação. No repositório compilado, substitua copperlid por ./target/release/copperlid. Não execute comandos a partir da GUI. Tempo sugerido: 20–40 min por caso, conforme experiência.
+
+LAB-01 — Inventário divergente (01.01, 01.02, 12.01)
+Contexto: O SOC recebe alerta de alteração de inventário após uma migração. Você precisa verificar se é mudança autorizada ou perda de visibilidade.
+A | 09:00 UTC | asset WS-17 | approved: 8 physical cores, 16 logical CPUs, 16 GiB RAM, 512 GB disk
+A | 09:04 UTC | observed: 8 logical CPUs, 8 GiB RAM, 256 GB disk | source: guest OS
+Investigação e entrega: 1. Calcule as diferenças de CPU lógica, RAM e capacidade em %. Separe topologia física de alocação virtual. 2. Liste três hipóteses: alteração física, VM/limite de recursos, identificação incorreta. 3. Use copperlid info, lscpu e free -b na sua máquina; registre diferenças de unidades, paralelismo e fonte. Defina quais registros de mudança e identificação faltam.
+[EVIDENCE-B]
+B | 09:10 UTC | CMDB: WS-17 migrated to VM-17 at 08:45 | allocation: 8 vCPU, 8 GiB, 256 GB | change CHG-418 approved | physical host identity not collected
+Reavalie: Reavalie as hipóteses usando o horário e o registro CHG-418. O que ainda precisaria vincular a observação ao ativo correto?
+[DEBRIEF]
+Resolução comentada: Reduções aparentes de 50% nos três campos. A VM explica a divergência; não prova remoção de hardware. Classifique como provável mudança autorizada, condicionada à correspondência do identificador do ativo. Registre lacuna de identidade física e associe CHG-418; sem alteração do host.
+
+LAB-02 — Pico de CPU: mineração ou build? (01.02, 12.13, 13.08)
+Contexto: Um alerta de CPU dispara. A equipe suspeita de mineração. Você deve decidir se há evidência de execução indevida e pressão de memória.
+A | 16 logical CPUs; RAM 16 GiB | baseline: CPU 8–15%, available RAM 7–9 GiB, swap used 3 GiB
+A | 10:01 UTC | CPU 42%, PID 7201: 240% CPU / RSS 620 MiB, available RAM 7.8 GiB, swap used 3.2 GiB
+A | 10:02 UTC | CPU 40%, PID 7201: 224%, available RAM 7.6 GiB, swap used 3.2 GiB
+Investigação e entrega: 1. Calcule o percentual da capacidade total atribuído ao PID 7201 e a parcela restante de CPU no primeiro intervalo. 2. Compare as amostras com a baseline; formule hipóteses de build, mineração ou coleta defeituosa. 3. Faça duas janelas de cinco amostras com copperlid sample 5 e vmstat 1 4, uma em repouso e outra durante uso normal de um aplicativo; descarte a primeira linha acumulada do vmstat. Compare ranges, não valores instantâneos.
+[EVIDENCE-B]
+B | 10:03 UTC | vmstat interval: si=0, so=0 | job BUILD-19 approved 10:00–10:05
+B | 10:06 UTC | CPU 11%, PID 7201 absent, available RAM 8.1 GiB, swap used 3.2 GiB
+Reavalie: A atividade de swap atual confirma pressão? Correlacione janela de mudança e retorno à baseline; que evidência vincularia o processo ao build?
+[DEBRIEF]
+Resolução comentada: 240/16=15% da capacidade; cerca de 27 pontos percentuais restantes no agregado, se intervalos alinhados. Swap ocupada não prova pressão atual; si/so zerados e RAM disponível estável são evidências contrárias nessa janela. BUILD-19 e recuperação apoiam atividade legítima, mas valide identidade do processo e log do job antes de fechar. Não diagnostique mineração por CPU.
+
+LAB-03 — Disco quase cheio e serviço degradado (01.02, 01.03, 13.08)
+Contexto: O SOC recebe alertas de escrita intensa e indisponibilidade. Diferencie atividade normal de um incidente operacional real.
+A | 12:00 UTC | /data total=100 GiB used=92 GiB available=3 GiB | nvme0n1 write_sectors=1000000 write_ops=4000
+A | 12:00:05 UTC | write_sectors=1102400 write_ops=4250 | sector=512 B
+Investigação e entrega: 1. Calcule MiB/s e IOPS no intervalo de 5 s. 2. Calcule uso considerando espaço disponível ao usuário e explique a diferença entre total, usado e disponível. 3. Compare copperlid volumes, df -B1 -l e copperlid sample 3; identifique sobreposição de montagem/dispositivo. 4. Proponha hipóteses de backup, log descontrolado e escrita não autorizada, com evidências necessárias.
+[EVIDENCE-B]
+B | 12:01 UTC | scheduled backup writes archive | approved JOB-52 | /data available=2.7 GiB
+B | 12:02 UTC | service log: ENOSPC in application spool | backup completion not confirmed
+Reavalie: A autorização do backup elimina o incidente? Defina prioridade operacional e o responsável que deve receber a escalada.
+[DEBRIEF]
+Resolução comentada: 102400×512/5=10 MiB/s; 250/5=50 IOPS. Uso=92/(92+3)=96,84%; 5 GiB não disponíveis não são automaticamente dados usados. JOB-52 explica uma possível origem da escrita, mas ENOSPC confirma impacto de disponibilidade. Escale para operação/armazenamento com horário e capacidade; solicite log do backup e atribuição por processo. Não apague arquivos.
+
+LAB-04 — Tráfego de saída fora da baseline (02.01, 03.10, 13.08)
+Contexto: Um alerta de possível exfiltração chega com contadores de duas interfaces. Não há atribuição por processo na evidência inicial.
+A | 14:00:00 UTC | eth0 TX=1000000000 B | br0 TX=200000000 B | baseline eth0 TX=0.1–0.5 MB/s
+A | 14:00:10 UTC | eth0 TX=1080000000 B | br0 TX=208000000 B | same ifindex, no reset
+Investigação e entrega: 1. Calcule TX em MB/s de eth0 e br0 e o múltiplo da maior taxa normal. 2. Explique por que somar interfaces pode contar o mesmo fluxo duas vezes. 3. Compare copperlid sample 3 com ip -s link; observe identidade da interface e intervalo. 4. Escreva hipóteses de backup legítimo, transferência indevida e tráfego virtual sobreposto. Solicite dados de fluxo, job e classificação do ativo.
+Prática controlada: execute a primeira linha no terminal A. Ela cria um diretório temporário novo, um arquivo fictício de 8 MiB e um servidor restrito a loopback. Só prossiga se o servidor iniciar com sucesso; se a porta estiver ocupada, abandone o exercício. No terminal B, registre ip -s link antes/depois da segunda linha e observe a GUI durante a transferência. Compare RX/TX de lo e da interface física. Encerre apenas seu servidor com Ctrl+C. Não sirva arquivos pessoais. Remova o diretório temporário manualmente após conferir seu conteúdo.
+dir=$(mktemp -d) && dd if=/dev/zero of="$dir/payload.bin" bs=1M count=8 status=none && python3 -m http.server 8765 --bind 127.0.0.1 --directory "$dir"
+curl --noproxy '*' --limit-rate 1M http://127.0.0.1:8765/payload.bin -o /dev/null
+[EVIDENCE-B]
+B | firewall flow (synthetic): 14:00:00–14:00:10 | destination 192.0.2.40:443 | outbound 79 MB
+B | approved backup BK-91 to that endpoint, 14:00–14:15 | job log: 80 MB sent | file classification not provided
+Reavalie: Compare fluxo, volume e janela BK-91. A porta 443 garante que o destino e o conteúdo são autorizados?
+[DEBRIEF]
+Resolução comentada: eth0=8 MB/s, br0=0,8 MB/s, 16× o teto da baseline. Não some as taxas como volume único. Fluxo e job são consistentes com backup autorizado; não provam conteúdo nem exclusão de transferências adicionais. Mantenha como provável atividade esperada até verificar identidade do job e classificação. Copperlid não vê destino ou conteúdo de pacotes; não bloqueie a interface.
+
+LAB-05 — Identidade de processo e árvore inconsistente (01.05, 03.07, 13.08)
+Contexto: Um alerta associa dois picos ao mesmo PID e afirma que houve alteração de pai. Verifique essa narrativa.
+A | 15:01 UTC | PID=4100 PPID=900 UID=1000 comm=python3 start_ticks=880000 CPU=12%
+A | 15:02 UTC | PID=4100 PPID=1 UID=1000 comm=python3 start_ticks=886000 CPU=85%
+A | parent PID=900 absent at 15:02
+Investigação e entrega: 1. Monte uma linha do tempo usando PID+start_ticks. Determine se é a mesma instância. 2. Liste os limites de comm, PPID e UID. 3. Em um terminal execute sleep 120; em outro observe copperlid processes pid sleep e ps -C sleep -o pid,ppid,user,stat,rss,comm; deixe o seu processo terminar. Compare depois e registre ausência sem concluir ataque. 4. Solicite eventos de criação/saída e identidade do executável.
+Prática adicional: crie uma árvore conhecida com o comando abaixo em um terminal separado. Anote o PID filho impresso, localize-o em copperlid tree e ps -C sleep -o pid,ppid,user,stat,rss,comm. Registre pai, filho e horário de observação. Aguarde o término natural. Diferencie árvore observada de histórico de criação e saída.
+sh -c 'sleep 120 & echo child=$!; wait'
+[EVIDENCE-B]
+B | endpoint event (synthetic) | 15:01:40 process exit PID=4100 start_ticks=880000
+B | 15:01:55 process start PID=4100 start_ticks=886000 | executable identity and launch authorization not collected
+Reavalie: Reavalie o alerta com os eventos de endpoint. O que eles comprovam e o que ainda falta para classificar a segunda execução?
+[DEBRIEF]
+Resolução comentada: São instâncias diferentes: ticks 880000 e 886000. Não calcule delta de CPU cruzando identidades nem atribua o novo pai à primeira instância. Eventos corroboram reutilização do PID. Segunda execução continua sem atribuição suficiente; escale se contrariar política ou outros indicadores. Nome python3 não comprova comportamento. Não encerre processos.
+
+LAB-06 — Falha de telemetria mascarada como recuperação (14.19, 14.24, 13.11)
+Contexto: Um painel ficou verde depois de converter null em zero. Determine se a resolução do alerta é confiável.
+A | seq=10 elapsed=1.0s cpu_percent=35 disk_count=1 metrics_error=false
+A | seq=11 elapsed=1.0s cpu_percent=null disk_count=0 metrics_error=true
+A | seq=13 elapsed=1.0s cpu_percent=5 disk_count=1 metrics_error=false
+A | dashboard paused at seq=10
+Investigação e entrega: 1. Classifique cada registro como válido, indisponível, ausente ou obsoleto. 2. Explique por que disk_count=0 junto de metrics_error=true não comprova ausência de discos. 3. Desenhe uma regra que mantenha estado desconhecido, sinalize gaps e diferencie atraso de recuperação. 4. Compare uma exportação copperlid export json 3 com pausa/retomada da GUI; não provoque falha de coleta.
+[EVIDENCE-B]
+B | collector log (synthetic): seq=11 read failure; seq=12 not delivered; seq=13 valid baseline from successful underlying observations | dashboard pause confirmed
+Reavalie: O log adicional permite afirmar o que ocorreu em seq=12? Defina condição para encerrar o alerta de disponibilidade de dados.
+[DEBRIEF]
+Resolução comentada: Seq10 válido no instante original, depois obsoleto; seq11 inválido para concluir estado do host; seq12 ausente no consumidor; seq13 válido com baseline independente confirmada, mas não preenche a lacuna. Não interpole nem calcule disponibilidade plena. Solicite amostras novas consecutivas conforme runbook; registre perda de visibilidade e não confunda recuperação de coleta com resolução do incidente.
+
+LAB-07 — Integridade de evidência e cadeia de custódia (14.17, 14.22, 14.24, 20.09)
+Contexto: Você recebeu um resumo de telemetria modificado por outro analista. Decida o que pode ser usado e como documentar a transformação.
+A | acquisition started 2026-01-15T12:00:00Z | export seq=1 since_start_seconds=1.0 | seq=2 since_start_seconds=2.0
+A | artifact E-17 | SHA256 at collection=H1 (symbolic) | analyst note local clock UTC-03:00
+Investigação e entrega: 1. Estime horários UTC e locais das duas observações; explique a incerteza do início do coletor. 2. Em diretório privado novo, salve copperlid export json 3 > evidence.jsonl; registre date -u +%FT%TZ antes/depois, versão e sha256sum evidence.jsonl. 3. Crie uma cópia separada para anotação, nunca altere o original; confira hashes e documente origem e responsável. 4. Escreva quais campos são necessários para correlacionar processo e destino, sem publicar dados reais.
+[EVIDENCE-B]
+B | forwarded file hash=H2 (symbolic, H2≠H1) | reviewer reformatted JSON | original file retained privately with H1
+B | export excludes PIDs, names, destinations and absolute timestamps
+Reavalie: A divergência de hash comprova adulteração maliciosa? Como preservar o original e a derivação?
+[DEBRIEF]
+Resolução comentada: Horários aproximados 12:00:01Z e 12:00:02Z, 09:00:01 e 09:00:02 UTC-03; relógio de aquisição e relógio monotônico não são sincronização forense. H2 diferente comprova bytes diferentes, não intenção. Preserve E-17/H1 e registre H2 como derivação, motivo, data, autor e acesso. Resumo minimizado não é anônimo nem captura forense completa.
+
+LAB-08 — Triagem de incidente com evidências concorrentes (13.07, 13.08, 13.11, 13.19, 14.24)
+Contexto: Você é o SOC N1 de plantão. O alerta envolve uma estação crítica e precisa de uma decisão antes do encerramento do turno.
+A | ticket INC-204 | critical workstation | 02:10 UTC CPU=76%, TX=8 MB/s (baseline ≤0.5 MB/s)
+A | 02:11 UTC | process PID=8721 PPID=611 comm=python3 UID=1000 start_ticks=943200
+A | 02:12 UTC | approved change register: no entry; ownership and destination unknown
+Investigação e entrega: 1. Antes da segunda evidência, escreva timeline em UTC, fatos versus hipóteses (manutenção, job não registrado, execução não autorizada), confiança e prioridade provisória. 2. Identifique evidência que discrimina hipóteses: identidade de executável, fluxo, inventário e autorização. 3. Calcule o desvio de TX e indique impacto potencial sem atribuir tráfego ao PID apenas por simultaneidade. 4. Redija ticket com evidências, escopo, próximos passos e responsável.
+[EVIDENCE-B]
+B | 02:13 UTC | endpoint log (synthetic): PID/start match, executable outside approved inventory
+B | 02:14 UTC | flow log: destination 198.51.100.27:443, not on approved list | asset owner denies scheduled work
+B | no content inspection, credential evidence or confirmed compromise
+Reavalie: Atualize a classificação e a prioridade com evidência B. Explique por que uma escalada é justificada sem afirmar exfiltração confirmada.
+[DEBRIEF]
+Resolução comentada: Desvio de 16×. A combinação de executável fora do inventário, destino não aprovado e ausência de autorização aumenta a suspeita. Escale com prioridade alta conforme runbook do ativo crítico; solicite correlação processo-fluxo, hash/executável, autenticação e evidência de acesso a dados. Preserve registros e encaminhe ao N2/IR. Não alegue malware ou vazamento confirmado; contenção somente pelo responsável autorizado.
+
+LAB-09 — SCA: decisão de correção e risco residual (12.02, 12.10, 12.12, 12.15)
+Contexto: Caso histórico do próprio projeto, adaptado para estudo. O scanner de dependências indica avisos, mas o campo de vulnerabilidades é zero. Você precisa propor correção e evidência de validação.
+A | historical Copperlid BM-012 lockfile scan | lru 0.12.5: 2 unsoundness warnings | rustix 1.1.5: 1 unsoundness warning
+A | paste 1.0.15 and ttf-parser 0.25.1: unmaintained warnings | vulnerability entries=0
+Investigação e entrega: 1. Classifique vulnerabilidade conhecida, unsoundness e biblioteca sem manutenção; explique por que zero CVEs não basta. 2. Diferencie versão direta e transitiva, lockfile multiplataforma e grafo Linux. No checkout do projeto, examine cargo tree --locked -i ttf-parser e Cargo.lock; não atualize nada. 3. Proponha critérios de teste antes/depois e atribua responsável e revisão futura ao risco residual.
+[EVIDENCE-B]
+B | BM-012-R1 historical local report: lru 0.18.5, rustix 1.1.6, Ratatui 0.30.2 | 102 Rust tests passed
+B | audit: vulnerability entries=0, unsoundness warnings=0, unmaintained=2 | selected Linux tree: paste empty, ttf-parser via GUI font chain
+Reavalie: Compare as resoluções e os avisos após a mudança. Quais riscos foram tratados, quais permanecem e qual evidência ainda falta para uma release?
+[DEBRIEF]
+Resolução comentada: Os três avisos de unsoundness deixaram de aparecer na auditoria relatada; testes aprovados apoiam regressão, não ausência de vulnerabilidades. paste sem árvore Linux selecionada não prova ausência global; ttf-parser permanece no caminho GUI. Documente risco de manutenção, decisão explícita e revisão quando houver aviso ou atualização. Exija auditoria atualizada, grafo, testes e licenças; não confunda SCA com varredura do Ubuntu.
