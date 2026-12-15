@@ -1,5 +1,6 @@
 //! Desktop state and read-only views. All OS collection lives in worker threads.
 
+use crate::localize::{lf, tr};
 use crate::widgets::{self, bytes, chart, gauge, metric, panel, percent, rate};
 use copperlid_collectors::NativeCollector;
 use copperlid_core::{
@@ -9,6 +10,8 @@ use copperlid_core::{
 };
 use copperlid_engine::{Engine, Frame, HistoryPoint};
 use copperlid_presentation::{
+    export::{self, Format},
+    locale::Language,
     process_view::{self, Sort},
     safe_text,
 };
@@ -32,10 +35,11 @@ enum Page {
     Network,
     Processes,
     Tree,
+    Guide,
 }
 
 impl Page {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Overview,
         Self::Cpu,
         Self::Memory,
@@ -43,33 +47,70 @@ impl Page {
         Self::Network,
         Self::Processes,
         Self::Tree,
+        Self::Guide,
     ];
     fn name(self) -> &'static str {
         match self {
-            Self::Overview => "Overview",
+            Self::Overview => tr("Overview", "Visão geral", "Vista general"),
             Self::Cpu => "CPU",
-            Self::Memory => "Memory",
-            Self::Storage => "Storage",
-            Self::Network => "Network",
-            Self::Processes => "Processes",
-            Self::Tree => "Process tree",
+            Self::Memory => tr("Memory", "Memória", "Memoria"),
+            Self::Storage => tr("Storage", "Armazenamento", "Almacenamiento"),
+            Self::Network => tr("Network", "Rede", "Red"),
+            Self::Processes => tr("Processes", "Processos", "Procesos"),
+            Self::Tree => tr("Process tree", "Árvore de processos", "Árbol de procesos"),
+            Self::Guide => tr("Guide", "Guia", "Guía"),
         }
     }
     fn subtitle(self) -> &'static str {
         match self {
-            Self::Overview => "Live resource overview and recent history",
-            Self::Cpu => "Non-idle time, excluding I/O wait and including steal",
-            Self::Memory => "Estimated physical memory use and swap",
-            Self::Storage => "Whole-device activity and on-demand filesystem capacity",
-            Self::Network => "Interface traffic, including local and virtual links",
-            Self::Processes => "CPU: 100% represents one logical CPU. RSS is not exclusive memory.",
-            Self::Tree => "Current parent relationships are best effort, not historical events",
+            Self::Overview => tr(
+                "Live resource overview and recent history",
+                "Visão geral dos recursos e histórico recente",
+                "Vista de recursos en vivo e historial reciente",
+            ),
+            Self::Cpu => tr(
+                "Non-idle time, excluding I/O wait and including steal",
+                "Tempo não ocioso, sem espera de E/S e com steal",
+                "Tiempo no inactivo, sin espera de E/S y con steal",
+            ),
+            Self::Memory => tr(
+                "Estimated physical memory use and swap",
+                "Uso estimado de memória física e swap",
+                "Uso estimado de memoria física y swap",
+            ),
+            Self::Storage => tr(
+                "Whole-device activity and on-demand filesystem capacity",
+                "Atividade dos dispositivos e capacidade sob demanda",
+                "Actividad de dispositivos y capacidad bajo demanda",
+            ),
+            Self::Network => tr(
+                "Interface traffic, including local and virtual links",
+                "Tráfego de interfaces, inclusive locais e virtuais",
+                "Tráfico de interfaces, incluidas locales y virtuales",
+            ),
+            Self::Processes => tr(
+                "CPU: 100% represents one logical CPU. RSS is not exclusive memory.",
+                "CPU: 100% equivale a uma CPU lógica. RSS não é memória exclusiva.",
+                "CPU: 100% equivale a una CPU lógica. RSS no es memoria exclusiva.",
+            ),
+            Self::Tree => tr(
+                "Current parent relationships are best effort, not historical events",
+                "Relações atuais de parentesco, não eventos históricos",
+                "Relaciones actuales de parentesco, no eventos históricos",
+            ),
+            Self::Guide => tr(
+                "Understand metrics and privacy",
+                "Entenda métricas e privacidade",
+                "Comprende las métricas y la privacidad",
+            ),
         }
     }
 }
 
 struct View {
     page: Page,
+    language: Language,
+    export_message: Option<Result<(), ()>>,
     dark: bool,
     paused: bool,
     frame: Option<Arc<Frame>>,
@@ -87,6 +128,8 @@ impl Default for View {
     fn default() -> Self {
         Self {
             page: Page::Overview,
+            language: Language::English,
+            export_message: None,
             dark: true,
             paused: false,
             frame: None,
@@ -114,21 +157,29 @@ impl View {
 
     fn status(&self) -> &'static str {
         if self.worker_error.is_some() {
-            "Collection error"
+            tr(
+                "Collection error",
+                "Erro de coleta",
+                "Error de recopilación",
+            )
         } else if self.finished {
-            "Collection stopped"
+            tr(
+                "Collection stopped",
+                "Coleta encerrada",
+                "Recopilación detenida",
+            )
         } else if self.paused {
-            "Display paused"
+            tr("Display paused", "Exibição pausada", "Vista en pausa")
         } else if self
             .frame
             .as_ref()
             .is_some_and(|f| f.current.at.elapsed() > Duration::from_secs(3))
         {
-            "Delayed sample"
+            tr("Delayed sample", "Amostra atrasada", "Muestra retrasada")
         } else if self.frame.is_some() {
-            "Live"
+            tr("Live", "Ao vivo", "En vivo")
         } else {
-            "Warming up"
+            tr("Warming up", "Iniciando", "Iniciando")
         }
     }
 }
@@ -185,32 +236,72 @@ impl Volumes {
     }
     fn show(&mut self, ui: &mut Ui) {
         panel(ui, |ui| {
-            ui.heading("Filesystem capacity");
-            ui.weak("Selected local mounts. Available excludes space reserved from ordinary users. Do not sum mounts.");
+            ui.heading(tr(
+                "Filesystem capacity",
+                "Capacidade dos volumes",
+                "Capacidad de los volúmenes",
+            ));
+            ui.weak(tr("Selected local mounts. Available excludes space reserved from ordinary users. Do not sum mounts.", "Montagens locais selecionadas. O espaço disponível exclui reservas. Não some montagens.", "Montajes locales seleccionados. El espacio disponible excluye reservas. No sume montajes."));
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add_enabled(self.worker.is_none(), egui::Button::new("Refresh volumes"))
+                    .add_enabled(
+                        self.worker.is_none(),
+                        egui::Button::new(tr(
+                            "Refresh volumes",
+                            "Atualizar volumes",
+                            "Actualizar volúmenes",
+                        )),
+                    )
                     .clicked()
                 {
                     self.refresh();
                 }
-                ui.checkbox(&mut self.show_read_only, "Read-only images");
-                ui.checkbox(&mut self.show_memory, "Memory filesystems");
+                ui.checkbox(
+                    &mut self.show_read_only,
+                    tr(
+                        "Read-only images",
+                        "Imagens somente leitura",
+                        "Imágenes de solo lectura",
+                    ),
+                );
+                ui.checkbox(
+                    &mut self.show_memory,
+                    tr(
+                        "Memory filesystems",
+                        "Sistemas em memória",
+                        "Sistemas en memoria",
+                    ),
+                );
             });
             if self.worker.is_some() {
-                ui.label("Refreshing... previous results may be stale");
+                ui.label(tr(
+                    "Refreshing... previous results may be stale",
+                    "Atualizando... resultados anteriores podem estar desatualizados",
+                    "Actualizando... los resultados anteriores pueden estar desactualizados",
+                ));
             }
             if let Some(error) = &self.error {
-                ui.label(format!("Unavailable: {error}"));
+                ui.label(lf!(
+                    "Unavailable: {}",
+                    "Indisponível: {}",
+                    "No disponible: {}",
+                    error
+                ));
             }
             if let Some(at) = self.observed_at {
-                ui.weak(format!(
+                ui.weak(lf!(
                     "Last successful refresh received {} s ago",
+                    "Última atualização recebida há {} s",
+                    "Última actualización recibida hace {} s",
                     at.elapsed().as_secs()
                 ));
             }
             let Some(volumes) = &self.result else {
-                ui.weak("Refresh to query volumes outside the render thread.");
+                ui.weak(tr(
+                    "Refresh to query volumes outside the render thread.",
+                    "Atualize para consultar volumes fora da thread visual.",
+                    "Actualice para consultar volúmenes fuera del hilo visual.",
+                ));
                 return;
             };
             let mut visible = 0;
@@ -223,24 +314,36 @@ impl Volumes {
                 ui.label(RichText::new(safe_text(Some(&v.mount_point))).strong());
                 ui.weak(safe_text(Some(&v.filesystem)));
                 if let Some(cap) = v.capacity {
-                    ui.label(format!(
+                    ui.label(lf!(
                         "{} used / {} total",
+                        "{} usados / {} total",
+                        "{} usados / {} total",
                         bytes(Some(cap.used_bytes)),
                         bytes(Some(cap.total_bytes))
                     ));
-                    ui.label(format!(
+                    ui.label(lf!(
                         "{} available  |  {} free  |  {} utilization",
+                        "{} disponíveis  |  {} livres  |  {} utilização",
+                        "{} disponibles  |  {} libres  |  {} utilización",
                         bytes(Some(cap.available_bytes)),
                         bytes(Some(cap.free_bytes)),
                         percent(cap.utilization())
                     ));
                     gauge(ui, cap.utilization());
                 } else {
-                    ui.label("Capacity unavailable");
+                    ui.label(tr(
+                        "Capacity unavailable",
+                        "Capacidade indisponível",
+                        "Capacidad no disponible",
+                    ));
                 }
             }
             if visible == 0 {
-                ui.weak("No volumes match the selected filters");
+                ui.weak(tr(
+                    "No volumes match the selected filters",
+                    "Nenhum volume corresponde aos filtros",
+                    "Ningún volumen coincide con los filtros",
+                ));
             }
         });
     }
@@ -266,10 +369,13 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    pub fn new(engine: Engine) -> Self {
+    pub fn new(engine: Engine, language: Language) -> Self {
         Self {
             engine,
-            view: View::default(),
+            view: View {
+                language,
+                ..View::default()
+            },
             volumes: Volumes::default(),
         }
     }
@@ -316,64 +422,104 @@ impl eframe::App for Desktop {
 }
 
 fn draw(ctx: &egui::Context, view: &mut View, volumes: &mut Volumes) {
+    crate::localize::with_language(view.language, || draw_localized(ctx, view, volumes));
+}
+
+fn draw_localized(ctx: &egui::Context, view: &mut View, volumes: &mut Volumes) {
     egui::SidePanel::left("navigation")
-        .exact_width(186.0)
+        .exact_width(210.0)
         .resizable(false)
         .show(ctx, |ui| {
-            ui.add_space(14.0);
-            ui.label(
-                RichText::new("copperlid")
-                    .size(26.0)
-                    .strong()
-                    .color(widgets::accent(ui)),
-            );
-            ui.weak("Understand your machine.");
-            ui.add_space(22.0);
-            ui.weak("MONITOR");
-            for page in Page::ALL {
-                if ui
-                    .add_sized(
-                        [ui.available_width(), 34.0],
-                        egui::Button::new(page.name()).selected(view.page == page),
-                    )
-                    .clicked()
-                {
-                    view.page = page;
-                }
-            }
-            ui.add_space(18.0);
-            ui.separator();
-            ui.weak("APPEARANCE");
-            if ui
-                .button(if view.dark {
-                    "Light theme"
-                } else {
-                    "Dark theme"
-                })
-                .clicked()
-            {
-                view.dark = !view.dark;
-                widgets::apply_theme(ctx, view.dark);
-            }
-            ui.weak(concat!(
-                "Version ",
-                env!("CARGO_PKG_VERSION"),
-                " / pre-alpha"
-            ));
+            egui::ScrollArea::vertical()
+                .id_salt("navigation-scroll")
+                .show(ui, |ui| {
+                    ui.add_space(14.0);
+                    ui.label(
+                        RichText::new("copperlid")
+                            .size(26.0)
+                            .strong()
+                            .color(widgets::accent(ui)),
+                    );
+                    ui.weak(tr(
+                        "Understand your machine.",
+                        "Entenda sua máquina.",
+                        "Comprende tu equipo.",
+                    ));
+                    ui.add_space(22.0);
+                    ui.weak(tr("MONITOR", "MONITORAMENTO", "MONITORIZACIÓN"));
+                    for page in Page::ALL {
+                        if ui
+                            .add_sized(
+                                [ui.available_width(), 34.0],
+                                egui::Button::new(page.name()).selected(view.page == page),
+                            )
+                            .clicked()
+                        {
+                            view.page = page;
+                        }
+                    }
+                    ui.add_space(18.0);
+                    ui.separator();
+                    ui.weak(tr("APPEARANCE", "APARÊNCIA", "APARIENCIA"));
+                    if ui
+                        .button(if view.dark {
+                            tr("Light theme", "Tema claro", "Tema claro")
+                        } else {
+                            tr("Dark theme", "Tema escuro", "Tema oscuro")
+                        })
+                        .clicked()
+                    {
+                        view.dark = !view.dark;
+                        widgets::apply_theme(ctx, view.dark);
+                    }
+                    ui.separator();
+                    ui.weak(tr("LANGUAGE", "IDIOMA", "IDIOMA"));
+                    egui::ComboBox::from_id_salt("desktop-language")
+                        .selected_text(match view.language {
+                            Language::English => "English",
+                            Language::Portuguese => "Português (Brasil)",
+                            Language::Spanish => "Español",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut view.language, Language::English, "English");
+                            ui.selectable_value(
+                                &mut view.language,
+                                Language::Portuguese,
+                                "Português (Brasil)",
+                            );
+                            ui.selectable_value(&mut view.language, Language::Spanish, "Español");
+                        });
+                    ui.weak(lf!(
+                        "Version {} / pre-alpha",
+                        "Versão {} / pré-alfa",
+                        "Versión {} / prealfa",
+                        env!("CARGO_PKG_VERSION")
+                    ));
+                });
         });
     egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.weak("Read-only  /  Local  /  Offline");
+            ui.weak(tr(
+                "Read-only  /  Local  /  Offline",
+                "Somente leitura  /  Local  /  Offline",
+                "Solo lectura  /  Local  /  Sin conexión",
+            ));
             ui.separator();
             if let Some(frame) = &view.frame {
-                ui.weak(format!(
+                ui.weak(lf!(
                     "Sample #{}  /  {:.3} s interval  /  {} s old",
+                    "Amostra #{}  /  intervalo {:.3} s  /  há {} s",
+                    "Muestra #{}  /  intervalo {:.3} s  /  hace {} s",
                     frame.sequence,
                     frame.elapsed.as_secs_f64(),
                     frame.current.at.elapsed().as_secs()
                 ));
             } else {
-                ui.weak("No sample yet");
+                ui.weak(tr(
+                    "No sample yet",
+                    "Sem amostra ainda",
+                    "Sin muestra todavía",
+                ));
             }
         });
     });
@@ -381,31 +527,88 @@ fn draw(ctx: &egui::Context, view: &mut View, volumes: &mut Volumes) {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(view.page.name()).size(29.0).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(if view.paused { "Resume" } else { "Pause display" }).clicked() { view.paused = !view.paused; }
+                if ui.button(if view.paused { tr("Resume", "Retomar", "Reanudar") } else { tr("Pause display", "Pausar exibição", "Pausar vista") }).clicked() { view.paused = !view.paused; }
                 ui.label(RichText::new(view.status()).color(widgets::accent(ui)));
             });
         });
         ui.weak(view.page.subtitle());
-        if let Some(error) = &view.worker_error { ui.label(format!("Worker error: {error}")); }
-        if view.paused { ui.label("Display frozen; sampling continues. Volume refresh remains independent."); }
+        if let Some(error) = &view.worker_error { ui.label(lf!("Worker error: {}", "Erro da thread: {}", "Error del hilo: {}", error)); }
+        if view.paused { ui.label(tr("Display frozen; sampling continues. Volume refresh remains independent.", "Exibição congelada; a coleta continua. Volumes são atualizados separadamente.", "Vista congelada; la recopilación continúa. Los volúmenes se actualizan aparte.")); }
         ui.add_space(10.0);
         let frame = view.frame.clone();
-        egui::ScrollArea::vertical().id_salt(view.page.name()).auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt(view.page as u8).auto_shrink([false, false]).show(ui, |ui| {
+            if view.page == Page::Guide {
+                panel(ui, |ui| { ui.label(crate::localize::language().guide()); });
+                return;
+            }
             if let Some(frame) = frame.as_deref() {
-                if let Some(error) = frame.current.metrics_error { ui.label(format!("Metrics source: {error:?}")); }
-                if let Some(error) = frame.current.processes_error { ui.label(format!("Process source: {error:?}")); }
+                if let Some(error) = frame.current.metrics_error { ui.label(lf!("Metrics source: {:?}", "Fonte de métricas: {:?}", "Fuente de métricas: {:?}", error)); }
+                if let Some(error) = frame.current.processes_error { ui.label(lf!("Process source: {:?}", "Fonte de processos: {:?}", "Fuente de procesos: {:?}", error)); }
                 match view.page {
-                    Page::Overview => overview(ui, frame, &view.history),
+                    Page::Overview => { overview(ui, frame, &view.history); export_panel(ui, frame, &mut view.export_message); },
                     Page::Cpu => cpu(ui, frame, &view.history),
                     Page::Memory => memory(ui, frame, &view.history),
                     Page::Storage => storage(ui, frame),
                     Page::Network => network(ui, frame),
                     Page::Processes => processes(ui, frame, view),
                     Page::Tree => tree(ui, frame, view),
+                    Page::Guide => {},
                 }
-            } else { panel(ui, |ui| { ui.heading("Waiting for a measurement"); ui.label("The first interval needs two observations. No values are fabricated."); }); }
+            } else { panel(ui, |ui| { ui.heading(tr("Waiting for a measurement", "Aguardando medição", "Esperando medición")); ui.label(tr("The first interval needs two observations. No values are fabricated.", "O primeiro intervalo requer duas observações. Nenhum valor é inventado.", "El primer intervalo requiere dos observaciones. No se inventan valores.")); }); }
             if view.page == Page::Storage { volumes.show(ui); }
         });
+    });
+}
+
+fn summary_text(frame: &Frame, format: Format) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    export::write_header(&mut bytes, format)?;
+    export::write_record(&mut bytes, format, frame)?;
+    String::from_utf8(bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid summary UTF-8"))
+}
+
+fn export_panel(ui: &mut Ui, frame: &Frame, message: &mut Option<Result<(), ()>>) {
+    panel(ui, |ui| {
+        ui.heading(tr(
+            "Export displayed sample",
+            "Exportar amostra exibida",
+            "Exportar muestra visible",
+        ));
+        ui.weak(tr("Summary only: no process IDs or names, mount paths, or interface names. Values may still be sensitive. If paused, the frozen sample is exported.", "Somente resumo: sem PIDs ou nomes de processos, caminhos ou nomes de interfaces. Os valores ainda podem ser sensíveis. Em pausa, exporta a amostra congelada.", "Solo resumen: sin PID ni nombres de procesos, rutas ni nombres de interfaces. Los valores pueden ser sensibles. En pausa, exporta la muestra congelada."));
+        ui.horizontal_wrapped(|ui| {
+            for (format, label) in [
+                (Format::Json, tr("Copy JSON", "Copiar JSON", "Copiar JSON")),
+                (Format::Csv, tr("Copy CSV", "Copiar CSV", "Copiar CSV")),
+            ] {
+                if ui.button(label).clicked() {
+                    *message = Some(match summary_text(frame, format) {
+                        Ok(text) => {
+                            ui.ctx().copy_text(text);
+                            Ok(())
+                        }
+                        Err(_) => Err(()),
+                    });
+                }
+            }
+        });
+        match message {
+            Some(Ok(())) => {
+                ui.weak(tr(
+                    "Copy requested. Paste into a local file to verify.",
+                    "Cópia solicitada. Cole em um arquivo local para verificar.",
+                    "Copia solicitada. Pega en un archivo local para verificar.",
+                ));
+            }
+            Some(Err(())) => {
+                ui.label(tr(
+                    "Could not generate summary.",
+                    "Não foi possível gerar o resumo.",
+                    "No se pudo generar el resumen.",
+                ));
+            }
+            None => {}
+        }
     });
 }
 
@@ -415,28 +618,53 @@ fn memory_card(ui: &mut Ui, title: &str, total: Option<u64>, available: Option<u
         ui,
         title,
         usage.percent,
-        &format!("{} used / {} total", bytes(usage.used_bytes), bytes(total)),
+        &lf!(
+            "{} used / {} total",
+            "{} usados / {} total",
+            "{} usados / {} total",
+            bytes(usage.used_bytes),
+            bytes(total)
+        ),
     );
-    ui.weak(format!("{} available", bytes(available)));
+    ui.weak(lf!(
+        "{} available",
+        "{} disponíveis",
+        "{} disponibles",
+        bytes(available)
+    ));
 }
 
 fn overview(ui: &mut Ui, frame: &Frame, history: &[HistoryPoint]) {
     let mem = frame.current.metrics.memory.unwrap_or_default();
     let cpu_detail = frame.current.metrics.cpu.as_ref().map_or_else(
-        || "CPU topology unavailable".into(),
-        |c| format!("{} logical CPUs observed", c.logical.len()),
+        || {
+            tr(
+                "CPU topology unavailable",
+                "Topologia da CPU indisponível",
+                "Topología de CPU no disponible",
+            )
+            .into()
+        },
+        |c| {
+            lf!(
+                "{} logical CPUs observed",
+                "{} CPUs lógicas observadas",
+                "{} CPU lógicas observadas",
+                c.logical.len()
+            )
+        },
     );
     if ui.available_width() >= 760.0 {
         ui.columns(3, |cols| {
             metric(
                 &mut cols[0],
-                "CPU utilization",
+                tr("CPU utilization", "Utilização da CPU", "Utilización de CPU"),
                 frame.cpu_percent(),
                 &cpu_detail,
             );
             memory_card(
                 &mut cols[1],
-                "Physical memory",
+                tr("Physical memory", "Memória física", "Memoria física"),
                 mem.total_bytes,
                 mem.available_bytes,
             );
@@ -448,18 +676,48 @@ fn overview(ui: &mut Ui, frame: &Frame, history: &[HistoryPoint]) {
             );
         });
     } else {
-        metric(ui, "CPU utilization", frame.cpu_percent(), &cpu_detail);
-        memory_card(ui, "Physical memory", mem.total_bytes, mem.available_bytes);
+        metric(
+            ui,
+            tr("CPU utilization", "Utilização da CPU", "Utilización de CPU"),
+            frame.cpu_percent(),
+            &cpu_detail,
+        );
+        memory_card(
+            ui,
+            tr("Physical memory", "Memória física", "Memoria física"),
+            mem.total_bytes,
+            mem.available_bytes,
+        );
         memory_card(ui, "Swap", mem.swap_total_bytes, mem.swap_free_bytes);
     }
     ui.add_space(6.0);
-    chart(ui, "CPU history", history, |p| p.cpu_percent);
-    chart(ui, "Memory history", history, |p| p.ram_percent);
+    chart(
+        ui,
+        tr("CPU history", "Histórico de CPU", "Historial de CPU"),
+        history,
+        |p| p.cpu_percent,
+    );
+    chart(
+        ui,
+        tr(
+            "Memory history",
+            "Histórico de memória",
+            "Historial de memoria",
+        ),
+        history,
+        |p| p.ram_percent,
+    );
     panel(ui, |ui| {
-        ui.heading("Process activity");
+        ui.heading(tr(
+            "Process activity",
+            "Atividade dos processos",
+            "Actividad de procesos",
+        ));
         if let Some(current) = &frame.current.processes {
-            ui.weak(format!(
+            ui.weak(lf!(
                 "{} visible / {} skipped",
+                "{} visíveis / {} ignorados",
+                "{} visibles / {} omitidos",
                 current.processes.len(),
                 current.skipped
             ));
@@ -477,7 +735,11 @@ fn overview(ui: &mut Ui, frame: &Frame, history: &[HistoryPoint]) {
                 });
             }
         } else {
-            ui.label("Processes unavailable");
+            ui.label(tr(
+                "Processes unavailable",
+                "Processos indisponíveis",
+                "Procesos no disponibles",
+            ));
         }
     });
 }
@@ -485,15 +747,28 @@ fn overview(ui: &mut Ui, frame: &Frame, history: &[HistoryPoint]) {
 fn cpu(ui: &mut Ui, frame: &Frame, history: &[HistoryPoint]) {
     metric(
         ui,
-        "Total CPU",
+        tr("Total CPU", "CPU total", "CPU total"),
         frame.cpu_percent(),
-        "Aggregate non-idle utilization",
+        tr(
+            "Aggregate non-idle utilization",
+            "Utilização não ociosa agregada",
+            "Utilización no inactiva agregada",
+        ),
     );
-    chart(ui, "CPU history", history, |p| p.cpu_percent);
+    chart(
+        ui,
+        tr("CPU history", "Histórico de CPU", "Historial de CPU"),
+        history,
+        |p| p.cpu_percent,
+    );
     panel(ui, |ui| {
-        ui.heading("Logical processors");
+        ui.heading(tr(
+            "Logical processors",
+            "Processadores lógicos",
+            "Procesadores lógicos",
+        ));
         let Some(current) = &frame.current.metrics.cpu else {
-            ui.label("Unavailable");
+            ui.label(tr("Unavailable", "Indisponível", "No disponible"));
             return;
         };
         for id in current.logical.keys() {
@@ -518,22 +793,49 @@ fn cpu(ui: &mut Ui, frame: &Frame, history: &[HistoryPoint]) {
 
 fn memory(ui: &mut Ui, frame: &Frame, history: &[HistoryPoint]) {
     let m = frame.current.metrics.memory.unwrap_or_default();
-    memory_card(ui, "Physical memory", m.total_bytes, m.available_bytes);
-    chart(ui, "RAM history", history, |p| p.ram_percent);
+    memory_card(
+        ui,
+        tr("Physical memory", "Memória física", "Memoria física"),
+        m.total_bytes,
+        m.available_bytes,
+    );
+    chart(
+        ui,
+        tr("RAM history", "Histórico de RAM", "Historial de RAM"),
+        history,
+        |p| p.ram_percent,
+    );
     memory_card(ui, "Swap", m.swap_total_bytes, m.swap_free_bytes);
-    chart(ui, "Swap history", history, |p| p.swap_percent);
+    chart(
+        ui,
+        tr("Swap history", "Histórico de swap", "Historial de swap"),
+        history,
+        |p| p.swap_percent,
+    );
 }
 
 fn storage(ui: &mut Ui, frame: &Frame) {
     panel(ui, |ui| {
-        ui.heading("Device activity");
-        ui.weak("Per device; physical and logical devices may overlap.");
+        ui.heading(tr(
+            "Device activity",
+            "Atividade dos dispositivos",
+            "Actividad de dispositivos",
+        ));
+        ui.weak(tr(
+            "Per device; physical and logical devices may overlap.",
+            "Por dispositivo; dispositivos físicos e lógicos podem se sobrepor.",
+            "Por dispositivo; los físicos y lógicos pueden superponerse.",
+        ));
         let Some(disks) = &frame.current.metrics.disks else {
-            ui.label("Unavailable");
+            ui.label(tr("Unavailable", "Indisponível", "No disponible"));
             return;
         };
         if disks.is_empty() {
-            ui.label("No matching devices");
+            ui.label(tr(
+                "No matching devices",
+                "Nenhum dispositivo correspondente",
+                "Ningún dispositivo coincide",
+            ));
         }
         for (name, counters) in disks {
             let rates = frame
@@ -546,16 +848,30 @@ fn storage(ui: &mut Ui, frame: &Frame) {
             ui.separator();
             ui.label(RichText::new(safe_text(Some(name))).strong());
             ui.columns(2, |cols| {
-                cols[0].weak("Read");
+                cols[0].weak(tr("Read", "Leitura", "Lectura"));
                 cols[0].label(rate(rates.map(|r| r.read_bytes_per_sec)));
                 cols[0].weak(rates.map_or_else(
-                    || "IOPS unavailable".into(),
+                    || {
+                        tr(
+                            "IOPS unavailable",
+                            "IOPS indisponíveis",
+                            "IOPS no disponibles",
+                        )
+                        .into()
+                    },
                     |r| format!("{:.2} IOPS", r.read_ops_per_sec),
                 ));
-                cols[1].weak("Write");
+                cols[1].weak(tr("Write", "Escrita", "Escritura"));
                 cols[1].label(rate(rates.map(|r| r.write_bytes_per_sec)));
                 cols[1].weak(rates.map_or_else(
-                    || "IOPS unavailable".into(),
+                    || {
+                        tr(
+                            "IOPS unavailable",
+                            "IOPS indisponíveis",
+                            "IOPS no disponibles",
+                        )
+                        .into()
+                    },
                     |r| format!("{:.2} IOPS", r.write_ops_per_sec),
                 ));
             });
@@ -565,14 +881,26 @@ fn storage(ui: &mut Ui, frame: &Frame) {
 
 fn network(ui: &mut Ui, frame: &Frame) {
     panel(ui, |ui| {
-        ui.heading("Network interfaces");
-        ui.weak("Counters include local traffic; interface totals must not be summed.");
+        ui.heading(tr(
+            "Network interfaces",
+            "Interfaces de rede",
+            "Interfaces de red",
+        ));
+        ui.weak(tr(
+            "Counters include local traffic; interface totals must not be summed.",
+            "Contadores incluem tráfego local; não some os totais das interfaces.",
+            "Los contadores incluyen tráfico local; no sume los totales de interfaces.",
+        ));
         let Some(network) = &frame.current.metrics.network else {
-            ui.label("Unavailable");
+            ui.label(tr("Unavailable", "Indisponível", "No disponible"));
             return;
         };
         if network.is_empty() {
-            ui.label("No matching interfaces");
+            ui.label(tr(
+                "No matching interfaces",
+                "Nenhuma interface correspondente",
+                "Ninguna interfaz coincide",
+            ));
         }
         for (name, interface) in network {
             let rates = frame
@@ -588,16 +916,29 @@ fn network(ui: &mut Ui, frame: &Frame) {
                 ui.weak(format!(
                     "ifindex {} / {}",
                     interface.ifindex,
-                    safe_text(interface.state.as_deref())
+                    interface.state.as_deref().map_or_else(
+                        || tr("Unavailable", "Indisponível", "No disponible").to_owned(),
+                        |state| safe_text(Some(state))
+                    )
                 ));
             });
             ui.columns(2, |cols| {
-                cols[0].weak("Receive");
+                cols[0].weak(tr("Receive", "Recepção", "Recepción"));
                 cols[0].label(rate(rates.map(|r| r.rx_bytes_per_sec)));
-                cols[0].weak(format!("{} cumulative", bytes(Some(interface.rx_bytes))));
-                cols[1].weak("Transmit");
+                cols[0].weak(lf!(
+                    "{} cumulative",
+                    "{} acumulados",
+                    "{} acumulados",
+                    bytes(Some(interface.rx_bytes))
+                ));
+                cols[1].weak(tr("Transmit", "Transmissão", "Transmisión"));
                 cols[1].label(rate(rates.map(|r| r.tx_bytes_per_sec)));
-                cols[1].weak(format!("{} cumulative", bytes(Some(interface.tx_bytes))));
+                cols[1].weak(lf!(
+                    "{} cumulative",
+                    "{} acumulados",
+                    "{} acumulados",
+                    bytes(Some(interface.tx_bytes))
+                ));
             });
         }
     });
@@ -621,7 +962,10 @@ fn pager(ui: &mut Ui, count: usize, page: &mut usize) -> std::ops::Range<usize> 
     page_bounds(count, page);
     ui.horizontal_wrapped(|ui| {
         if ui
-            .add_enabled(*page > 0, egui::Button::new("Previous"))
+            .add_enabled(
+                *page > 0,
+                egui::Button::new(tr("Previous", "Anterior", "Anterior")),
+            )
             .clicked()
         {
             *page -= 1;
@@ -629,16 +973,19 @@ fn pager(ui: &mut Ui, count: usize, page: &mut usize) -> std::ops::Range<usize> 
         if ui
             .add_enabled(
                 *page < count.saturating_sub(1) / PAGE_SIZE,
-                egui::Button::new("Next"),
+                egui::Button::new(tr("Next", "Próxima", "Siguiente")),
             )
             .clicked()
         {
             *page += 1;
         }
-        ui.weak(format!(
-            "Page {} / {}  ·  {count} results",
+        ui.weak(lf!(
+            "Page {} / {}  ·  {} results",
+            "Página {} / {}  ·  {} resultados",
+            "Página {} / {}  ·  {} resultados",
             *page + 1,
-            count.div_ceil(PAGE_SIZE).max(1)
+            count.div_ceil(PAGE_SIZE).max(1),
+            count
         ));
     });
     page_bounds(count, page)
@@ -656,7 +1003,11 @@ fn selected_process(
 
 fn processes(ui: &mut Ui, frame: &Frame, view: &mut View) {
     let Some(current) = &frame.current.processes else {
-        ui.label("Processes unavailable");
+        ui.label(tr(
+            "Processes unavailable",
+            "Processos indisponíveis",
+            "Procesos no disponibles",
+        ));
         return;
     };
     let empty = empty_snapshot(current);
@@ -666,7 +1017,11 @@ fn processes(ui: &mut Ui, frame: &Frame, view: &mut View) {
             if ui
                 .add(
                     egui::TextEdit::singleline(&mut view.query)
-                        .hint_text("Search name or exact PID")
+                        .hint_text(tr(
+                            "Search name or exact PID",
+                            "Buscar nome ou PID exato",
+                            "Buscar nombre o PID exacto",
+                        ))
                         .desired_width(220.0)
                         .char_limit(128),
                 )
@@ -674,20 +1029,26 @@ fn processes(ui: &mut Ui, frame: &Frame, view: &mut View) {
             {
                 view.process_page = 0;
             }
-            if ui.button("Clear").clicked() {
+            if ui.button(tr("Clear", "Limpar", "Limpiar")).clicked() {
                 view.query.clear();
                 view.process_page = 0;
             }
             let previous = view.sort;
             ui.selectable_value(&mut view.sort, Sort::Cpu, "CPU");
-            ui.selectable_value(&mut view.sort, Sort::Memory, "Memory");
+            ui.selectable_value(
+                &mut view.sort,
+                Sort::Memory,
+                tr("Memory", "Memória", "Memoria"),
+            );
             ui.selectable_value(&mut view.sort, Sort::Pid, "PID");
             if previous != view.sort {
                 view.process_page = 0;
             }
         });
-        ui.weak(format!(
+        ui.weak(lf!(
             "{} visible / {} skipped",
+            "{} visíveis / {} ignorados",
+            "{} visibles / {} omitidos",
             current.processes.len(),
             current.skipped
         ));
@@ -706,7 +1067,13 @@ fn processes(ui: &mut Ui, frame: &Frame, view: &mut View) {
                     .min_col_width(50.0)
                     .spacing([15.0, 6.0])
                     .show(ui, |ui| {
-                        for heading in ["PID", "Name", "State", "CPU", "RSS"] {
+                        for heading in [
+                            "PID",
+                            tr("Name", "Nome", "Nombre"),
+                            tr("State", "Estado", "Estado"),
+                            "CPU",
+                            "RSS",
+                        ] {
                             ui.strong(heading);
                         }
                         ui.end_row();
@@ -729,38 +1096,70 @@ fn processes(ui: &mut Ui, frame: &Frame, view: &mut View) {
                     });
             });
         if rows.is_empty() {
-            ui.weak("No matching processes");
+            ui.weak(tr(
+                "No matching processes",
+                "Nenhum processo correspondente",
+                "Ningún proceso coincide",
+            ));
         }
     });
     if let Some(identity) = view.selected {
         panel(ui, |ui| {
-            ui.heading("Selected process");
+            ui.heading(tr(
+                "Selected process",
+                "Processo selecionado",
+                "Proceso seleccionado",
+            ));
             if let Some(p) = selected_process(current, identity) {
                 ui.label(RichText::new(safe_text(Some(&p.name))).strong());
-                ui.label(format!(
+                ui.label(lf!(
                     "PID {}  /  PPID {}  /  State {}",
-                    p.identity.pid, p.parent_pid, p.state
+                    "PID {}  /  PPID {}  /  Estado {}",
+                    "PID {}  /  PPID {}  /  Estado {}",
+                    p.identity.pid,
+                    p.parent_pid,
+                    p.state
                 ));
-                ui.label(format!(
+                ui.label(lf!(
                     "Real UID: {}",
-                    p.real_uid
-                        .map_or_else(|| "Unavailable".into(), |v| v.to_string())
+                    "UID real: {}",
+                    "UID real: {}",
+                    p.real_uid.map_or_else(
+                        || tr("Unavailable", "Indisponível", "No disponible").into(),
+                        |v| v.to_string()
+                    )
                 ));
-                ui.label(format!(
+                ui.label(lf!(
                     "Age: {}",
-                    p.age_seconds
-                        .map_or_else(|| "Unavailable".into(), |v| format!("{v:.1} s"))
+                    "Idade: {}",
+                    "Antigüedad: {}",
+                    p.age_seconds.map_or_else(
+                        || tr("Unavailable", "Indisponível", "No disponible").into(),
+                        |v| format!("{v:.1} s")
+                    )
                 ));
-                ui.label(format!("Start ticks: {}", p.identity.start_ticks));
+                ui.label(lf!(
+                    "Start ticks: {}",
+                    "Ticks iniciais: {}",
+                    "Ticks iniciales: {}",
+                    p.identity.start_ticks
+                ));
                 ui.label(format!(
                     "CPU: {}  /  RSS: {}",
                     percent(process_view::cpu_usage(p, old, current)),
                     bytes(p.resident_bytes)
                 ));
             } else {
-                ui.label("Selected process exited, is inaccessible, or PID was reused.");
+                ui.label(tr(
+                    "Selected process exited, is inaccessible, or PID was reused.",
+                    "O processo terminou, está inacessível ou o PID foi reutilizado.",
+                    "El proceso terminó, no es accesible o se reutilizó el PID.",
+                ));
             }
-            if ui.button("Clear selection").clicked() {
+            if ui
+                .button(tr("Clear selection", "Limpar seleção", "Limpiar selección"))
+                .clicked()
+            {
                 view.selected = None;
             }
         });
@@ -769,7 +1168,11 @@ fn processes(ui: &mut Ui, frame: &Frame, view: &mut View) {
 
 fn tree(ui: &mut Ui, frame: &Frame, view: &mut View) {
     let Some(current) = &frame.current.processes else {
-        ui.label("Processes unavailable");
+        ui.label(tr(
+            "Processes unavailable",
+            "Processos indisponíveis",
+            "Procesos no disponibles",
+        ));
         return;
     };
     panel(ui, |ui| {
@@ -790,7 +1193,11 @@ fn tree(ui: &mut Ui, frame: &Frame, view: &mut View) {
             );
         }
         if order.is_empty() {
-            ui.weak("No visible processes");
+            ui.weak(tr(
+                "No visible processes",
+                "Nenhum processo visível",
+                "Ningún proceso visible",
+            ));
         }
     });
 }
@@ -899,17 +1306,33 @@ mod tests {
         let mut view = View::default();
         view.accept(frame(1), Vec::new());
         let mut volumes = Volumes::default();
-        for page in Page::ALL {
-            view.page = page;
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(900.0, 600.0),
-                )),
-                ..Default::default()
-            };
-            let output = ctx.run(input, |ctx| draw(ctx, &mut view, &mut volumes));
-            assert!(!output.shapes.is_empty());
+        for language in [Language::English, Language::Portuguese, Language::Spanish] {
+            view.language = language;
+            for page in Page::ALL {
+                view.page = page;
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 600.0),
+                    )),
+                    ..Default::default()
+                };
+                let output = ctx.run(input, |ctx| draw(ctx, &mut view, &mut volumes));
+                assert!(!output.shapes.is_empty());
+            }
         }
+    }
+
+    #[test]
+    fn displayed_sample_exports_both_formats() {
+        let frame = frame(7);
+        let json = summary_text(&frame, Format::Json).unwrap();
+        assert!(json.contains("\"sequence\":7"));
+        assert_eq!(json.lines().count(), 1);
+        let csv = summary_text(&frame, Format::Csv).unwrap();
+        let lines: Vec<_> = csv.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], export::COLUMNS.join(","));
+        assert_eq!(lines[1].split(',').nth(1), Some("7"));
     }
 }

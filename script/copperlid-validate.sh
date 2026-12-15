@@ -30,6 +30,25 @@ mkdir -p -- "$report_dir" || exit 2
 report=$(mktemp "$report_dir/copperlid-validation-$(date +%Y%m%d-%H%M%S)-XXXXXX.txt") || exit 2
 # Preserve console streams for the final log-writing error message.
 export CARGO_TERM_COLOR=never NO_COLOR=1 GIT_PAGER=cat PAGER=cat
+branch=$(git branch --show-current) || exit 2
+branch=${branch:-detached}
+# Replace slashes and other unsuitable filename characters, without interpreting them.
+branch_name=$(printf '%s' "$branch" | LC_ALL=C sed 's/[^A-Za-z0-9._-]/-/g') || exit 2
+report_md_dir="$repo_root/document"
+if [[ -L "$report_md_dir" || ( -e "$report_md_dir" && ! -d "$report_md_dir" ) ]]; then
+    echo 'Unsafe report directory; expected a real document/ directory.' >&2
+    exit 2
+fi
+mkdir -p -- "$report_md_dir" || exit 2
+report_md="$report_md_dir/report-$branch_name.md"
+if [[ -L "$report_md" || ( -e "$report_md" && ! -f "$report_md" ) ]]; then
+    echo 'Unsafe Markdown report destination.' >&2
+    exit 2
+fi
+if ! git check-ignore -q -- "$report_md"; then
+    echo 'Markdown report must be ignored by Git before validation.' >&2
+    exit 2
+fi
 
 validate() {
     local failures=0 passes=0 skips=0 rc=0 build_ok=0
@@ -105,6 +124,8 @@ validate() {
         if [[ -f crates/gui/Cargo.toml ]]; then
             run 'GUI help (no window)' cargo run --release --locked -p copperlid-gui -- --help
             run 'GUI version (no window)' cargo run --release --locked -p copperlid-gui -- --version
+            run 'GUI Portuguese help' cargo run --release --locked -p copperlid-gui -- --lang pt-BR --help
+            run 'GUI Spanish help' cargo run --release --locked -p copperlid-gui -- --lang es --help
         else
             skip 'GUI smoke tests' 'GUI crate not present'
         fi
@@ -133,5 +154,17 @@ if ((statuses[1] != 0)); then
     printf '\nERROR: could not save the complete report: %s\n' "$report" >&2
     exit 2
 fi
-printf '\nSaved report: %s\n' "$report"
+# Indented Markdown code block preserves raw stdout/stderr without interpreting log text.
+md_tmp=$(mktemp "$report_md_dir/.report-XXXXXX") || exit 2
+if ! { printf '# Copperlid validation — %s\n\n' "$branch"; printf 'Local diagnostic report. Review before sharing.\n\n'; sed 's/^/    /' "$report"; } > "$md_tmp"; then
+    rm -f -- "$md_tmp"
+    printf 'ERROR: could not write Markdown report; TXT retained: %s\n' "$report" >&2
+    exit 2
+fi
+if ! mv -T -- "$md_tmp" "$report_md"; then
+    rm -f -- "$md_tmp"
+    printf 'ERROR: could not publish Markdown report; TXT retained: %s\n' "$report" >&2
+    exit 2
+fi
+printf '\nSaved TXT: %s\nSaved Markdown: %s\n' "$report" "$report_md"
 exit "${statuses[0]}"

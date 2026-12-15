@@ -1,5 +1,6 @@
 //! Small visual primitives shared by the desktop pages.
 
+use crate::localize::{lf, tr};
 use copperlid_engine::HistoryPoint;
 use eframe::egui::{self, Color32, Frame, RichText, Stroke, Ui, pos2, vec2};
 
@@ -60,7 +61,7 @@ pub fn panel<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
 
 pub fn bytes(value: Option<u64>) -> String {
     value.map_or_else(
-        || "Unavailable".to_owned(),
+        || tr("Unavailable", "Indisponível", "No disponible").to_owned(),
         |value| {
             let units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
             let mut scaled = value as f64;
@@ -80,7 +81,7 @@ pub fn bytes(value: Option<u64>) -> String {
 
 pub fn rate(value: Option<f64>) -> String {
     value.filter(|v| v.is_finite() && *v >= 0.0).map_or_else(
-        || "Unavailable".into(),
+        || tr("Unavailable", "Indisponível", "No disponible").into(),
         |v| {
             let mut n = v;
             let units = ["B/s", "KiB/s", "MiB/s", "GiB/s", "TiB/s", "PiB/s", "EiB/s"];
@@ -95,9 +96,10 @@ pub fn rate(value: Option<f64>) -> String {
 }
 
 pub fn percent(value: Option<f64>) -> String {
-    value
-        .filter(|v| v.is_finite() && *v >= 0.0)
-        .map_or_else(|| "Unavailable".into(), |v| format!("{v:.2}%"))
+    value.filter(|v| v.is_finite() && *v >= 0.0).map_or_else(
+        || tr("Unavailable", "Indisponível", "No disponible").into(),
+        |v| format!("{v:.2}%"),
+    )
 }
 
 pub fn gauge(ui: &mut Ui, value: Option<f64>) {
@@ -108,7 +110,11 @@ pub fn gauge(ui: &mut Ui, value: Option<f64>) {
                 .desired_height(8.0),
         );
     } else {
-        ui.weak("No valid measurement");
+        ui.weak(tr(
+            "No valid measurement",
+            "Sem medição válida",
+            "Sin medición válida",
+        ));
     }
 }
 
@@ -163,7 +169,11 @@ pub fn chart(
 ) {
     panel(ui, |ui| {
         ui.label(RichText::new(name).strong().size(16.0));
-        ui.weak("100% scale  /  measured time  /  gaps = unavailable");
+        ui.weak(tr(
+            "100% scale  /  measured time  /  gaps = unavailable",
+            "Escala 100%  /  tempo medido  /  lacunas = indisponível",
+            "Escala 100%  /  tiempo medido  /  huecos = no disponible",
+        ));
         let (rect, _) = ui.allocate_exact_size(
             vec2(ui.available_width().max(1.0), 108.0),
             egui::Sense::hover(),
@@ -188,9 +198,18 @@ pub fn chart(
             painter.line_segment([p(*a), p(*b)], Stroke::new(2.0_f32, accent(ui)));
         }
         if lines.is_empty() {
-            ui.weak("Waiting for consecutive valid observations");
+            ui.weak(tr(
+                "Waiting for consecutive valid observations",
+                "Aguardando observações válidas consecutivas",
+                "Esperando observaciones válidas consecutivas",
+            ));
         }
-        ui.weak(format!("{} retained points", history.len()));
+        ui.weak(lf!(
+            "{} retained points",
+            "{} pontos retidos",
+            "{} puntos retenidos",
+            history.len()
+        ));
     });
 }
 

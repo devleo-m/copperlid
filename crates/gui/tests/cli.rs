@@ -29,3 +29,17 @@ fn invalid_arguments_fail_without_graphics() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("only on Linux"));
     }
 }
+
+#[test]
+fn localized_help_is_headless_and_invalid_locale_fails() {
+    for (language, heading) in [
+        ("pt-BR", "Entenda sua máquina"),
+        ("es", "Comprende tu equipo"),
+    ] {
+        let result = gui(&["--lang", language, "--help"]);
+        assert!(result.status.success());
+        assert!(String::from_utf8_lossy(&result.stdout).contains(heading));
+    }
+    assert_eq!(gui(&["--lang", "fr", "--help"]).status.code(), Some(2));
+    assert_eq!(gui(&["--lang"]).status.code(), Some(2));
+}
