@@ -686,7 +686,10 @@ fn render_localized(frame: &mut Frame<'_>, app: &mut App) {
     frame.render_widget(Paragraph::new(tr("1-7/Tab: pages | arrows/PgUp/PgDn: select\nSpace: pause | /: search | s: sort | x: clear\nl: language | q/Esc/Ctrl+C: quit", "1-7/Tab: abas | setas/PgUp/PgDn: selecionar\nEspaço: pausa | /: busca | s: ordenar | x: limpar\nl: idioma | q/Esc/Ctrl+C: sair", "1-7/Tab: pestañas | flechas/PgUp/PgDn: elegir\nEspacio: pausa | /: buscar | s: ordenar | x: limpiar\nl: idioma | q/Esc/Ctrl+C: salir")).wrap(Wrap { trim: true }), regions[4]);
 }
 
-fn event_loop<B: Backend>(engine: &Engine, terminal: &mut Terminal<B>) -> io::Result<()> {
+fn event_loop<B: Backend<Error = io::Error>>(
+    engine: &Engine,
+    terminal: &mut Terminal<B>,
+) -> io::Result<()> {
     let mut app = App::default();
     let mut dirty = true;
     loop {

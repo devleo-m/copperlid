@@ -89,7 +89,7 @@ Copperlid is an open-source educational system monitoring tool being built in Ru
 - Seven views: overview, CPU, memory, storage I/O, network, processes and process tree. Overview includes up to 120 historical CPU/RAM/swap points; a dot represents unavailable data, not zero. Process CPU is 100% per logical CPU.
 - `1`–`7`, Tab or left/right select a view; up/down, Page Up/Down, Home/End select rows. `/` opens process search; Enter/Esc finishes editing, `x` clears, `s` cycles CPU/memory/PID ordering. Selected row details follow the current ranked row, not a persistent process identity. Space freezes the displayed frame and history while collection continues. `q`, Esc outside search or Ctrl+C exits. Ctrl+C also exits while editing search.
 - No native reads on the render thread. Disk I/O is per device and network traffic is per interface; overlapping devices/interfaces are not summed. Filesystem capacity remains an explicit `volumes` command outside the dashboard. Mount filtering and volume display improvements remain open for later visual work.
-- Ratatui 0.29.0 and Crossterm 0.28.1 are pinned for a matching terminal backend. No mouse capture, process modification, network service or persisted history. The terminal guard attempts to restore raw mode, the alternate screen and cursor on ordinary exits, errors and unwinding. Forced termination or a broken terminal cannot guarantee restoration.
+- Ratatui 0.30.2 and Crossterm 0.28.1 are pinned for a matching terminal backend. No mouse capture, process modification, network service or persisted history. The terminal guard attempts to restore raw mode, the alternate screen and cursor on ordinary exits, errors and unwinding. Forced termination or a broken terminal cannot guarantee restoration.
 
 ### BM-008 desktop GUI (automated validation passed)
 
@@ -232,3 +232,7 @@ Development tools only: Python 3.11+ standard library on Linux, no new applicati
 - CPU percent uses one logical processor as 100%; sampled RSS is approximate, is not exclusive memory and is not a heap-leak detector. Compare idle and interaction runs, note workload/display environment, repeat measurements and close the app normally. A short baseline cannot prove long-run stability. Performance limits and final redistribution notices require maintainer review before release.
 
 The tool uses the already built release binaries from Cargo's configured target directory. Rebuild after edits. Native measurements, vulnerability findings, license decisions, and manual UI/long-run evidence are still pending until actual reports are collected. CI runs the deterministic tooling tests, not machine-specific performance gates.
+
+### BM-012-R1 dependency review
+
+Targeted dependency remediation candidate: `rustix` 1.1.6 and Ratatui 0.30.2, retaining the compatible Crossterm backend. See [the architecture review](docs/ARCHITECTURE.md#dependency-security-review-bm-012-r1) for advisory IDs, residual risks and acceptance criteria. Re-run the normal quality gate and the explicit RustSec scan before release; remaining warnings are not a clean audit.
