@@ -20,8 +20,16 @@ The goal is a free, offline, read-only system monitor and learning tool, with CL
 - [x] **BM-008 — GUI:** desktop functional prototype; 83 local tests, strict quality gate and PR/development/master CI passed. Full manual interaction, aesthetics and performance review remain open; Windows native collection remains BM-010/011.
 - [ ] **BM-009 — Export and localization:** explicit JSON/CSV export, privacy redaction, PT-BR/EN/ES interface and educational help.
   - [x] **BM-009-A:** strict-allowlist numeric summary export and trilingual educational guide. 91 tests passed in Linux/Windows CI; integrated.
-  - [ ] **BM-009-B:** desktop language control, translated pages and guide, explicit summary clipboard export, branch Markdown validation report. Implementation prepared.
+  - [x] **BM-009-B:** desktop language control, translated pages and guide, explicit summary clipboard export, branch Markdown validation report. 94 local tests and post-merge Linux/Windows CI passed; integrated. Visual refinements remain open.
   - [ ] **BM-009-C:** full CLI and TUI localization and cross-interface visual validation. Preserve machine-readable schemas and privacy defaults.
+- [ ] **Desktop UX revision (UX-001–007):** first integrated pass prepared after maintainer screenshot review; all seven IDs remain open until relevant acceptance evidence is recorded.
+  - [ ] **UX-001:** approved logo and window icon, original line icons, typography and button styles.
+  - [ ] **UX-002:** grouped collapsible navigation and session Settings.
+  - [ ] **UX-003:** overview cards and time/percentage chart axes; actual observation hover.
+  - [ ] **UX-004:** CPU, RAM, swap, storage and network readability; further per-page design review.
+  - [ ] **UX-005:** labeled process table, metric help and process tree interpretation; further layout review.
+  - [ ] **UX-006:** trilingual hover/expand educational help; review language and coverage.
+  - [ ] **UX-007:** prominent summary export, explicit save without overwrite, keyboard and contrast review; native file chooser and comprehensive accessibility verification remain open.
 - [ ] **BM-010 — Windows collector:** native inventory and metrics; document platform differences and validate on Windows.
 - [ ] **BM-011 — Windows interface parity:** CLI/TUI/GUI smoke tests, standard accounts, Unicode, paths and display scaling.
 - [ ] **BM-012 — Quality and security:** regression tests, dependency/license review, privacy checks, performance measurements and QA.
@@ -37,3 +45,5 @@ A task is complete only when its acceptance criteria, relevant tests and documen
 GPU/temperature/SMART, local connections and logs, file integrity and explainable defensive indicators may be evaluated after the foundation is stable. Optional integration with the user's local AI may consume explicit, minimized exports. No AI runtime, MCP server, remote monitoring, paid service or automatic remediation is required now.
 
 BM-009-A passed 91 tests on Linux and Windows in post-merge CI ([PR #10](https://github.com/devleo-m/copperlid/pull/10), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49443236875), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49443255173)). The previous local report was not retained.
+
+BM-009-B: [PR #11](https://github.com/devleo-m/copperlid/pull/11), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49449713582) passed on both platforms. Local validation: 94 tests, 30 checks, no failures.

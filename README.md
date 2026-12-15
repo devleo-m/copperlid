@@ -11,7 +11,7 @@
 
 Copperlid is an open-source educational system monitoring tool being built in Rust. Its goal is to help people understand how operating systems expose information about their computers, how metrics are calculated, and what those metrics mean.
 
-> **Early development (pre-alpha).** The first Linux command-line prototype was validated. The Linux hardware inventory passed local and CI validation and is integrated into `development`. BM-003 finite CPU and memory sampling was validated and integrated into `development`. BM-004 storage and network measurements were integrated and passed CI and local functional checks. BM-005 process listing and tree are validated and integrated. BM-006 reusable sampling engine and shared presentation passed CI and are integrated. BM-007 terminal dashboard is functionally validated and integrated. BM-008 native desktop prototype passed automated validation and is integrated. BM-009-A summary exports and trilingual guide passed CI. BM-009-B desktop localization is prepared. The project is not a finished monitoring application and has no installable release yet.
+> **Early development (pre-alpha).** The first Linux command-line prototype was validated. The Linux hardware inventory passed local and CI validation and is integrated into `development`. BM-003 finite CPU and memory sampling was validated and integrated into `development`. BM-004 storage and network measurements were integrated and passed CI and local functional checks. BM-005 process listing and tree are validated and integrated. BM-006 reusable sampling engine and shared presentation passed CI and are integrated. BM-007 terminal dashboard is functionally validated and integrated. BM-008 native desktop prototype passed automated validation and is integrated. BM-009-A summary exports and trilingual guide passed CI. BM-009-B desktop localization passed 94 local tests and post-merge CI on Linux and Windows. Desktop visual refinement is prepared in UX-001–007. The project is not a finished monitoring application and has no installable release yet.
 
 ## Current progress
 
@@ -27,7 +27,8 @@ Copperlid is an open-source educational system monitoring tool being built in Ru
 | BM-007 — TUI | Functional prototype validated; visual refinement pending before release |
 | BM-008 — GUI | Automated validation passed; visual acceptance and benchmarks pending |
 | BM-009-A — Summary export and educational guide | CI validated |
-| BM-009-B — Desktop localization | Implementation prepared; validation pending |
+| BM-009-B — Desktop localization | Integrated; 94 local tests; Linux/Windows post-merge CI passed |
+| UX-001–007 — Desktop visual refinement | First integrated implementation prepared; visual and automated acceptance pending |
 | BM-009-C–BM-014 | Planned |
 
 ### What works today
@@ -178,16 +179,28 @@ cargo build --workspace --release --locked
 
 New work starts from `development` and is integrated through reviewed pull requests. Public documentation, code identifiers and technical comments use English. Do not submit secrets, private machine identifiers or confidential logs. Use synthetic fixtures for tests.
 
-### BM-009-B desktop localization and report workflow (prepared)
+### BM-009-B desktop localization and report workflow (integrated)
 
-Start `copperlid-gui --lang pt-BR`, `--lang es`, or `--lang en`; switch the session language in the sidebar without restarting. The guide is available in its own page. Overview offers explicit Copy JSON/CSV of the displayed privacy-minimized sample (including a paused sample). Clipboard delivery is requested, not verified; no file or network write is automatic. CLI/TUI localization is deferred to BM-009-C. Run `bash script/copperlid-validate.sh` for a timestamped TXT and latest branch Markdown at `document/report-<branch-with-slashes-replaced>.md`; report files are ignored by Git.
+Start `copperlid-gui --lang pt-BR`, `--lang es`, or `--lang en`; switch the session language in Settings without restarting. The guide is available in its own page. The export panel offers explicit Copy JSON/CSV of the displayed privacy-minimized sample (including a paused sample). Clipboard delivery is requested, not verified; no file or network write is automatic. CLI/TUI localization is deferred to BM-009-C. Run `bash script/copperlid-validate.sh` for a timestamped TXT and latest branch Markdown at `document/report-<branch-with-slashes-replaced>.md`; report files are ignored by Git.
 
 BM-009-A passed 91 tests on Linux and Windows in post-merge CI ([PR #10](https://github.com/devleo-m/copperlid/pull/10), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49443236875), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49443255173)). The previous local report was not retained.
 
 
+### Desktop UX refinement (prepared)
+
+- Uses raster derivatives of the approved brand SVGs for light/dark navigation and the native window icon. Original SVGs remain unchanged. Nine original line icons are embedded and loaded once per desktop view.
+- Collapsible navigation, grouped pages, a dedicated Settings page and larger typography with clearer interactive states. Settings remain session-only.
+- Educational information buttons on key metrics and process fields: hover for help, activate with mouse or keyboard to expand. All new explanatory text is available in English, Portuguese and Spanish.
+- CPU, RAM and swap charts have percentage axes, measured elapsed time, distinct colors and nearest-observation hover inspection. Missing samples remain gaps; chart time is relative to the latest retained observation, including while paused.
+- Overview process activity uses labeled columns. Storage and network pages distinguish capacity, operations and throughput. The same process identity and collectors are retained.
+- Export is accessible near the header on metric pages. Choose CSV (spreadsheet) or JSON Lines (structured data), copy or type an absolute path in an existing folder and save. File creation is explicit, runs on a worker, and never overwrites an existing destination. A failed write may leave a partial new file; no automatic upload. Review exports before sharing.
+- No new Cargo dependencies. Full visual quality, keyboard/focus behavior, layout at different scales, native icon behavior and file export need manual acceptance. A native file chooser, complete accessibility verification, animation and TUI redesign are follow-ups, not claims of completion.
+
+BM-009-B evidence: [PR #11](https://github.com/devleo-m/copperlid/pull/11), [post-merge CI](https://github.com/devleo-m/copperlid/actions/runs/49449713582) passed on Linux and Windows; 94 local tests and 30 local automated checks passed. Maintainer review of four desktop screenshots identified the UI redesign priorities.
+
 ## Next milestone
 
-Validate BM-009-B on the Linux desktop and in CI; then complete the CLI/TUI localization in BM-009-C. Review GUI and TUI visual quality before release.
+Validate the desktop UX revision with real interactions and both platforms in CI; then complete CLI/TUI localization in BM-009-C. TUI visual refinement remains open.
 
 ## License
 
