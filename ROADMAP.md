@@ -52,3 +52,9 @@ BM-009-A passed 91 tests on Linux and Windows in post-merge CI ([PR #10](https:/
 BM-009-B: [PR #11](https://github.com/devleo-m/copperlid/pull/11), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49449713582) passed on both platforms. Local validation: 94 tests, 30 checks, no failures.
 
 BM-009-C: [PR #14](https://github.com/devleo-m/copperlid/pull/14), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49458061658) and [development CI](https://github.com/devleo-m/copperlid/actions/runs/49458191143) passed on Linux. Windows is deferred; the previous Windows CI failure is retained as historical evidence, not a successful Windows validation.
+
+### BM-012-R1 — Targeted dependency review
+
+- [ ] Resolve and validate the Rustix/Ratatui update candidate, including the actual patched `lru` lockfile resolution.
+- [ ] Review a fresh RustSec report, Linux dependency paths and remaining unmaintained-package warnings without suppressing advisories.
+- [ ] Retest interactive TUI behavior. BM-012-R2 remains responsible for performance and redistribution evidence; BM-013 remains blocked by unresolved release risks.
