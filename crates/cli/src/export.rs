@@ -3,6 +3,7 @@
 use copperlid_core::{metrics::MetricsCollector, processes::ProcessCollector};
 use copperlid_engine::{Config, Engine};
 use copperlid_presentation::export::{self, Format};
+use copperlid_presentation::locale::tr;
 use std::{
     io::{self, Write},
     time::Duration,
@@ -25,11 +26,22 @@ pub fn run(
     for index in 1..=count {
         let frame = engine
             .wait_after((index - 1) as u64, Duration::from_secs(30))?
-            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "no export sample received"))?;
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    tr(
+                        "no export sample received",
+                        "nenhuma amostra recebida para exportação",
+                        "no se recibió muestra para exportación",
+                    ),
+                )
+            })?;
         if frame.sequence != index as u64 {
-            return Err(io::Error::other(
+            return Err(io::Error::other(tr(
                 "export consumer fell behind; a frame was skipped",
-            ));
+                "consumidor de exportação atrasado; uma amostra foi ignorada",
+                "consumidor de exportación retrasado; se omitió una muestra",
+            )));
         }
         if index == 1 {
             export::write_header(out, format)?;

@@ -1,5 +1,6 @@
 //! Plain-text presentation of storage and network metrics.
 
+use crate::{locale::tr, localized_writeln as lw};
 use copperlid_core::{io_metrics::VolumeInfo, metrics::MetricsSnapshot};
 use std::{
     io::{self, Write},
@@ -14,11 +15,28 @@ pub fn write_rates(
 ) -> io::Result<()> {
     writeln!(
         out,
-        "DISK I/O (whole devices; do not sum overlapping devices)"
+        "{}",
+        tr(
+            "DISK I/O (whole devices; do not sum overlapping devices)",
+            "E/S DE DISCO (dispositivos inteiros; não some dispositivos sobrepostos)",
+            "E/S DE DISCO (dispositivos completos; no sumes dispositivos superpuestos)"
+        )
     )?;
     match &current.disks {
-        None => writeln!(out, "Unavailable")?,
-        Some(disks) if disks.is_empty() => writeln!(out, "No readable matching devices")?,
+        None => writeln!(
+            out,
+            "{}",
+            tr("Unavailable", "Indisponível", "No disponible")
+        )?,
+        Some(disks) if disks.is_empty() => writeln!(
+            out,
+            "{}",
+            tr(
+                "No readable matching devices",
+                "Nenhum dispositivo correspondente legível",
+                "Ningún dispositivo coincidente legible"
+            )
+        )?,
         Some(disks) => {
             for (name, disk) in disks {
                 let rates = previous
@@ -28,26 +46,52 @@ pub fn write_rates(
                     .and_then(|old| disk.rates_since(*old, elapsed));
                 let label = crate::safe_text(Some(name));
                 match rates {
-                    Some(r) => writeln!(
+                    Some(r) => lw!(
                         out,
                         "{label}: read {:.2} B/s ({:.2} IOPS) | write {:.2} B/s ({:.2} IOPS)",
+                        "{label}: leitura {:.2} B/s ({:.2} IOPS) | escrita {:.2} B/s ({:.2} IOPS)",
+                        "{label}: lectura {:.2} B/s ({:.2} IOPS) | escritura {:.2} B/s ({:.2} IOPS)",
                         r.read_bytes_per_sec,
                         r.read_ops_per_sec,
                         r.write_bytes_per_sec,
-                        r.write_ops_per_sec
+                        r.write_ops_per_sec,
+                        label = label
                     )?,
-                    None => writeln!(out, "{label}: rates unavailable (no valid interval)")?,
+                    None => lw!(
+                        out,
+                        "{label}: rates unavailable (no valid interval)",
+                        "{label}: taxas indisponíveis (sem intervalo válido)",
+                        "{label}: tasas no disponibles (sin intervalo válido)",
+                        label = label
+                    )?,
                 }
             }
         }
     }
     writeln!(
         out,
-        "NETWORK (interface counters; not internet-only traffic)"
+        "{}",
+        tr(
+            "NETWORK (interface counters; not internet-only traffic)",
+            "REDE (contadores de interfaces; não apenas tráfego de internet)",
+            "RED (contadores de interfaces; no solo tráfico de internet)"
+        )
     )?;
     match &current.network {
-        None => writeln!(out, "Unavailable")?,
-        Some(interfaces) if interfaces.is_empty() => writeln!(out, "No readable interfaces")?,
+        None => writeln!(
+            out,
+            "{}",
+            tr("Unavailable", "Indisponível", "No disponible")
+        )?,
+        Some(interfaces) if interfaces.is_empty() => writeln!(
+            out,
+            "{}",
+            tr(
+                "No readable interfaces",
+                "Nenhuma interface legível",
+                "Ninguna interfaz legible"
+            )
+        )?,
         Some(interfaces) => {
             for (name, interface) in interfaces {
                 let rates = previous
@@ -68,7 +112,15 @@ pub fn write_rates(
                         "  RX {:.2} B/s | TX {:.2} B/s",
                         r.rx_bytes_per_sec, r.tx_bytes_per_sec
                     )?,
-                    None => writeln!(out, "  Rates unavailable (no valid interval)")?,
+                    None => writeln!(
+                        out,
+                        "{}",
+                        tr(
+                            "  Rates unavailable (no valid interval)",
+                            "  Taxas indisponíveis (sem intervalo válido)",
+                            "  Tasas no disponibles (sin intervalo válido)"
+                        )
+                    )?,
                 }
             }
         }
@@ -77,13 +129,34 @@ pub fn write_rates(
 }
 
 pub fn write_volumes(out: &mut impl Write, volumes: &[VolumeInfo]) -> io::Result<()> {
-    writeln!(out, "Copperlid — Local filesystem capacity")?;
     writeln!(
         out,
-        "Read-only | Local | Offline | Selected filesystem types only"
+        "{}",
+        tr(
+            "Copperlid — Local filesystem capacity",
+            "Copperlid — Capacidade dos sistemas de arquivos locais",
+            "Copperlid — Capacidad de sistemas de archivos locales"
+        )
+    )?;
+    writeln!(
+        out,
+        "{}",
+        tr(
+            "Read-only | Local | Offline | Selected filesystem types only",
+            "Somente leitura | Local | Offline | Tipos de sistemas de arquivos selecionados",
+            "Solo lectura | Local | Sin conexión | Tipos de sistemas de archivos seleccionados"
+        )
     )?;
     if volumes.is_empty() {
-        writeln!(out, "No matching mount points")?;
+        writeln!(
+            out,
+            "{}",
+            tr(
+                "No matching mount points",
+                "Nenhum ponto de montagem correspondente",
+                "Ningún punto de montaje coincidente"
+            )
+        )?;
     }
     for volume in volumes {
         writeln!(
@@ -98,27 +171,48 @@ pub fn write_volumes(out: &mut impl Write, volumes: &[VolumeInfo]) -> io::Result
                 "Total:     {}",
                 crate::format_bytes(Some(capacity.total_bytes))
             )?;
-            writeln!(
+            lw!(
                 out,
                 "Used:      {}",
+                "Usado:     {}",
+                "Usado:     {}",
                 crate::format_bytes(Some(capacity.used_bytes))
             )?;
-            writeln!(
+            lw!(
                 out,
                 "Available: {}",
+                "Disponível: {}",
+                "Disponible: {}",
                 crate::format_bytes(Some(capacity.available_bytes))
             )?;
-            writeln!(
+            lw!(
                 out,
                 "Free:      {}",
+                "Livre:     {}",
+                "Libre:     {}",
                 crate::format_bytes(Some(capacity.free_bytes))
             )?;
-            let usage = capacity
-                .utilization()
-                .map_or_else(|| "Unavailable".into(), |v| format!("{v:.2}%"));
-            writeln!(out, "Utilization: {usage}")?;
+            let usage = capacity.utilization().map_or_else(
+                || tr("Unavailable", "Indisponível", "No disponible").into(),
+                |v| format!("{v:.2}%"),
+            );
+            lw!(
+                out,
+                "Utilization: {usage}",
+                "Utilização: {usage}",
+                "Utilización: {usage}",
+                usage = usage
+            )?;
         } else {
-            writeln!(out, "Capacity: Unavailable")?;
+            writeln!(
+                out,
+                "{}",
+                tr(
+                    "Capacity: Unavailable",
+                    "Capacidade: Indisponível",
+                    "Capacidad: No disponible"
+                )
+            )?;
         }
     }
     Ok(())

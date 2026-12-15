@@ -9,10 +9,10 @@ Rust workspace with one shared monitoring core, OS-specific collectors and separ
 ```mermaid
 flowchart TD
     L[Linux procfs / sysfs] --> C[Linux collector]
-    W[Windows native APIs] --> D[Windows collector]
+    W[Future Windows native APIs] -.-> D[Future Windows collector]
     F[Fixture data] --> T[Fake collector]
     C --> M[Shared core]
-    D --> M
+    D -.-> M
     T --> M
     M --> E[Sampling engine]
     E --> H[Bounded history]
@@ -30,7 +30,7 @@ The diagram shows target data flow, not Cargo dependency direction. The core doe
 | Module | Responsibility |
 | --- | --- |
 | `crates/core` | Models, collector contract, metric calculations and validation |
-| `crates/collectors` | Linux, Windows and deterministic fake adapters |
+| `crates/collectors` | Linux and deterministic fake adapters; future Windows adapter |
 | `crates/engine` | Sampling, immutable snapshots, cancellation and bounded history |
 | `crates/presentation` | Shared filters, sorting, formatting and translations |
 | `crates/cli` | `copperlid` command-line and terminal UI |
@@ -44,7 +44,7 @@ Create modules only as they become necessary. CLI must not require graphical dep
 | --- | --- |
 | ADR-0001 | Rust and Cargo workspace for native performance, memory safety and a shared core. Use native APIs for educational collection where justified; `sysinfo` for comparison or portable collection. Candidate libraries: Clap, Ratatui/Crossterm, egui/eframe, Serde/CSV. Versions and compatibility must be validated before adoption. |
 | ADR-0002 | Local, offline, read-only, free and without accounts, telemetry, database, server or automatic privilege elevation. Avoid collecting credentials, process memory, environment variables or full command lines by default. |
-| ADR-0003 | Linux first; native Linux and Windows x86-64 support for V1.0. GitHub Actions for native CI and GitHub Releases for portable archives. No paid services without explicit approval. |
+| ADR-0003 | Superseded platform scope: Linux x86-64 only for V1.0; Windows deferred beyond V1. GitHub Actions for native CI and GitHub Releases for portable archives. No paid services without explicit approval. |
 | ADR-0004 | Copperlid and the approved asymmetric symbol. Preserve SVG geometry, lowercase horizontal wordmark and transparent assets. Palette: graphite `#101418` (60%), slate `#242C34` (30%), mint `#65D6A3` (10%), soft white `#E9EDF2` for text. The ratio guides UI composition; semantic colors remain separate. Name clearance is pending. |
 | ADR-0005 | Future optional local AI integration through explicitly authorized, minimized, versioned JSON. No automatic transmission, execution or AI dependency in V1.0. |
 | ADR-0006 | Initial slice: Rust 1.100.1 (2026-11-27 stable release), edition 2024, three crates and no third-party Rust dependencies. Use a small standard-library CLI until command complexity justifies Clap. Include a read-only Linux memory query ahead of the remaining BM-002 inventory to validate the end-to-end contract. |
@@ -189,7 +189,7 @@ References: [Rust Condvar](https://doc.rust-lang.org/std/sync/struct.Condvar.htm
 ## Measurement rules
 
 - Store explicit units and timestamps. Use a monotonic clock for rates and distinguish unavailable, denied, unsupported, stale and warming-up values from zero.
-- Linux sources include `/proc/stat`, `/proc/meminfo`, `/proc/diskstats`, `/proc/net/dev` and process metadata. Windows uses documented native APIs or validated portable collectors. Document each metric's source, formula, permissions and limitations alongside implementation.
+- Linux sources include `/proc/stat`, `/proc/meminfo`, `/proc/diskstats`, `/proc/net/dev` and process metadata. Future Windows work should use documented native APIs or validated portable collectors. Document each metric's source, formula, permissions and limitations alongside implementation.
 - CPU and traffic rates need valid sample deltas. RAM used is an estimate based on available physical memory; do not conflate Windows commit, working set and pagefile. Disk capacity is not I/O rate. CPU per process may exceed 100% when 100% represents one logical processor.
 - Track process identity by PID and start time where available. Handle process disappearance, counter resets and partial errors without crashing. No malware verdict based only on a process name or resource usage.
 - Sample off the render thread, initially around 1 second; keep bounded history (initial target 120 global samples) and no unbounded queue. Export only on explicit request; redact sensitive data by default, sanitize terminal output and protect CSV consumers.
@@ -198,7 +198,7 @@ References: [Rust Condvar](https://doc.rust-lang.org/std/sync/struct.Condvar.htm
 
 Use clear English identifiers and comments. `//` explains why and OS-specific details, `///` documents public contracts, `//!` explains modules. Prefer safe Rust; isolate and justify necessary `unsafe` code. Add small focused tests for calculations, parsers, missing data, failure cases and regressions. Use fake collectors and synthetic fixtures instead of publishing private machine data.
 
-From BM-001, CI should run on Linux and Windows:
+BM-001 initially used Linux and Windows CI. From BM-009-C, required CI runs on Linux only:
 
 ```sh
 cargo fmt --all -- --check
@@ -232,3 +232,11 @@ Export controls in Overview use the existing summary serializer for the displaye
 Test plan: prior 94 Rust tests plus two new tests for asset dimensions and non-overwriting file export (96 expected per platform); existing headless page rendering expands to nine pages, three locales, both themes and two menu widths. This is not evidence of actual rendering quality or keyboard accessibility. Manual review must exercise logo, settings, all pages, axes/hover, information controls, export copy/save/duplicate rejection, pause/resume, compact navigation, resizing and close. Full accessibility review and more extensive per-page visual refinements remain open. No native Windows collection is added.
 
 **R2 review:** [PR #12](https://github.com/devleo-m/copperlid/pull/12) was merged at `bddbe5d`; the first visual revision was rejected by the maintainer and the [development CI](https://github.com/devleo-m/copperlid/actions/runs/49453629921) failed on `chunks_exact_to_as_chunks` in `brand.rs` on both platforms. The proposed correction uses `as_chunks::<CELL>().0.iter()`. R2 keeps raw collectors and summary schemas unchanged. Navigation is less visually dense, settings use explicit choices, and help appears in its owning column or heading. The guide splits the existing reviewed text into topics and privacy/export instructions. Storage starts its first volume query from the desktop poll path, never from headless draw; subsequent refresh remains explicit. Network defaults to interfaces reporting `up`, not guessed hardware classes, with all other states available via a filter. No state is fabricated. CPU logical cards use a responsive grid and RAM/swap are arranged side by side when width permits. Existing tests are retained, with two new checks for the filter and guide section format (98 planned per platform). Compilation, pixel-level review, keyboard and assistive technology behavior remain unverified.
+
+## BM-009-C — Terminal localization and V1 platform scope
+
+**Decision:** V1 targets Linux x86-64 exclusively; BM-010 and BM-011 are deferred beyond V1. Preserve existing unsupported-platform handling and OS-independent core contracts. No Windows package, monitoring support or mandatory Windows CI is promised. Further aesthetics are deferred; learning, correctness, performance and privacy remain priorities.
+
+A thread-local presentation locale defaults to English and is scoped with a restoration guard. CLI accepts a leading `--lang en|pt-BR|es`; `guide` with an explicit code overrides it. TUI retains its current locale in session state and scopes it for each render; `l` cycles language without resetting selection, filters, or pause. Translated format strings are compiler-checked. Native strings are sanitized but not translated; units and numeric notation are stable. Structured export code and data schema remain unchanged. No new dependencies or collectors. GUI guide normalizes CRLF before parsing blank-line-separated sections.
+
+UX-R2 local Linux (98 tests, 30 checks) and post-merge Linux CI passed; Windows failed the educational-topic parsing test. Maintainer accepted the prototype. BM-009-C implementation is prepared; compile, quality gate, interactive locale checks and Linux CI remain pending.
