@@ -115,6 +115,9 @@ validate() {
         # cargo run uses the configured target directory and avoids stale executables.
         run 'CLI version' cargo run --release --locked -p copperlid-cli -- --version
         run 'CLI help' cargo run --release --locked -p copperlid-cli -- --help
+        run 'CLI Portuguese help' cargo run --release --locked -p copperlid-cli -- --lang pt-BR --help
+        run 'CLI Spanish help' cargo run --release --locked -p copperlid-cli -- --lang es --help
+        run 'CLI Portuguese inventory' cargo run --release --locked -p copperlid-cli -- --lang pt-BR info
         run 'CLI monitor (one finite sample)' cargo run --release --locked -p copperlid-cli -- monitor 1
         run 'Summary JSON Lines export' cargo run --release --locked -p copperlid-cli -- export json 2
         run 'Summary CSV export' cargo run --release --locked -p copperlid-cli -- export csv 2

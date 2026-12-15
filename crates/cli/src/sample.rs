@@ -6,6 +6,7 @@ use copperlid_core::{
 };
 use copperlid_engine::{Config, Engine};
 use copperlid_presentation::{json_view, process_view, sample::write_sample};
+use copperlid_presentation::{locale::tr, localized_writeln as lw};
 use std::{
     collections::BTreeMap,
     io::{self, Write},
@@ -34,26 +35,48 @@ pub(super) fn run(
             .ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::TimedOut,
-                    "no sample received before timeout or completion",
+                    tr(
+                        "no sample received before timeout or completion",
+                        "nenhuma amostra recebida antes do limite de tempo ou conclusão",
+                        "no se recibió muestra antes del tiempo límite o finalización",
+                    ),
                 )
             })?;
         if frame.sequence != index as u64 {
-            return Err(io::Error::other(
+            return Err(io::Error::other(tr(
                 "sample consumer fell behind; a frame was skipped",
-            ));
+                "consumidor atrasado; uma amostra foi ignorada",
+                "consumidor retrasado; se omitió una muestra",
+            )));
         }
         if json {
             json_view::write_json_line(out, &frame)?;
         } else {
             if index == 1 {
-                writeln!(out, "Copperlid — System resource sampling")?;
                 writeln!(
                     out,
-                    "Read-only | Local | Offline | {count} interval(s), nominally 1 s each"
+                    "{}",
+                    tr(
+                        "Copperlid — System resource sampling",
+                        "Copperlid — Amostragem de recursos do sistema",
+                        "Copperlid — Muestreo de recursos del sistema"
+                    )
+                )?;
+                lw!(
+                    out,
+                    "Read-only | Local | Offline | {count} interval(s), nominally 1 s each",
+                    "Somente leitura | Local | Offline | {count} intervalo(s), nominalmente 1 s cada",
+                    "Solo lectura | Local | Sin conexión | {count} intervalo(s), nominalmente 1 s cada",
+                    count = count
                 )?;
                 writeln!(
                     out,
-                    "CPU: non-idle time, excluding iowait and including steal."
+                    "{}",
+                    tr(
+                        "CPU: non-idle time, excluding iowait and including steal.",
+                        "CPU: tempo não ocioso, excluindo espera de E/S e incluindo steal.",
+                        "CPU: tiempo no inactivo, excluyendo espera de E/S e incluyendo steal."
+                    )
                 )?;
             }
             write_sample(
@@ -65,7 +88,13 @@ pub(super) fn run(
                 &frame.current.metrics,
             )?;
             if let Some(kind) = frame.current.metrics_error {
-                writeln!(out, "Metrics source error: {kind:?}")?;
+                lw!(
+                    out,
+                    "Metrics source error: {kind:?}",
+                    "Erro na fonte de métricas: {kind:?}",
+                    "Error en la fuente de métricas: {kind:?}",
+                    kind = kind
+                )?;
             }
             if include_processes {
                 if let Some(current) = &frame.current.processes {
@@ -83,9 +112,11 @@ pub(super) fn run(
                         None,
                     )?;
                 } else {
-                    writeln!(
+                    lw!(
                         out,
                         "Processes: Unavailable ({:?})",
+                        "Processos: Indisponíveis ({:?})",
+                        "Procesos: No disponibles ({:?})",
                         frame.current.processes_error
                     )?;
                 }

@@ -27,9 +27,72 @@ impl Language {
     }
 }
 
+// Locale is scoped to the calling presentation thread; machine-readable output is unchanged.
+thread_local! {
+    static CURRENT: std::cell::Cell<Language> = const { std::cell::Cell::new(Language::English) };
+}
+
+pub fn language() -> Language {
+    CURRENT.get()
+}
+
+pub fn tr(en: &'static str, pt: &'static str, es: &'static str) -> &'static str {
+    match language() {
+        Language::English => en,
+        Language::Portuguese => pt,
+        Language::Spanish => es,
+    }
+}
+
+pub fn with_language<R>(language: Language, f: impl FnOnce() -> R) -> R {
+    struct Restore(Language);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CURRENT.set(self.0);
+        }
+    }
+    let _restore = Restore(CURRENT.replace(language));
+    f()
+}
+
+#[macro_export]
+macro_rules! localized_format {
+    ($en:literal, $pt:literal, $es:literal $(, $($args:tt)*)?) => {
+        match $crate::locale::language() {
+            $crate::locale::Language::English => format!($en $(, $($args)*)?),
+            $crate::locale::Language::Portuguese => format!($pt $(, $($args)*)?),
+            $crate::locale::Language::Spanish => format!($es $(, $($args)*)?),
+        }
+    };
+}
+
+#[macro_export]
+macro_rules! localized_writeln {
+    ($out:expr, $en:literal, $pt:literal, $es:literal $(, $($args:tt)*)?) => {
+        match $crate::locale::language() {
+            $crate::locale::Language::English => writeln!($out, $en $(, $($args)*)?),
+            $crate::locale::Language::Portuguese => writeln!($out, $pt $(, $($args)*)?),
+            $crate::locale::Language::Spanish => writeln!($out, $es $(, $($args)*)?),
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoped_locale_restores_after_nested_calls() {
+        assert_eq!(language(), Language::English);
+        with_language(Language::Portuguese, || {
+            assert_eq!(tr("Memory", "Memória", "Memoria"), "Memória");
+            with_language(Language::Spanish, || {
+                assert_eq!(language(), Language::Spanish)
+            });
+            assert_eq!(language(), Language::Portuguese);
+        });
+        assert_eq!(language(), Language::English);
+    }
 
     #[test]
     fn supports_exact_language_codes_without_silent_fallback() {

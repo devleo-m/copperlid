@@ -7,6 +7,10 @@ use copperlid_core::{
 };
 use copperlid_engine::{Config, Engine, Frame as SampleFrame, HistoryPoint};
 use copperlid_presentation::{
+    locale::{Language, language, tr, with_language},
+    localized_format as lf,
+};
+use copperlid_presentation::{
     process_view::{self, Sort},
     safe_text,
 };
@@ -22,7 +26,7 @@ use ratatui::{
     layout::{Constraint, Layout},
     style::{Color, Modifier, Style},
     text::Line,
-    widgets::{Block, Borders, List, ListItem, Paragraph, Tabs},
+    widgets::{Block, Borders, List, ListItem, Paragraph, Tabs, Wrap},
 };
 use std::{
     collections::BTreeMap,
@@ -35,15 +39,30 @@ const GRAPHITE: Color = Color::Rgb(16, 20, 24);
 const MINT: Color = Color::Rgb(101, 214, 163);
 const SLATE: Color = Color::Rgb(36, 44, 52);
 const WHITE: Color = Color::Rgb(233, 237, 242);
-const PAGES: [&str; 7] = [
-    "Overview",
-    "CPU",
-    "Memory",
-    "Storage",
-    "Network",
-    "Processes",
-    "Tree",
-];
+const PAGE_COUNT: usize = 7;
+fn pages(short: bool) -> [&'static str; PAGE_COUNT] {
+    if short {
+        [
+            tr("Over", "Geral", "Gral"),
+            "CPU",
+            "RAM",
+            tr("Disk", "Disco", "Disco"),
+            tr("Net", "Rede", "Red"),
+            "Proc",
+            tr("Tree", "Árv", "Árb"),
+        ]
+    } else {
+        [
+            tr("Overview", "Visão geral", "Vista general"),
+            "CPU",
+            tr("Memory", "Memória", "Memoria"),
+            tr("Storage", "Discos", "Discos"),
+            tr("Network", "Rede", "Red"),
+            tr("Processes", "Processos", "Procesos"),
+            tr("Tree", "Árvore", "Árbol"),
+        ]
+    }
+}
 
 struct TerminalGuard {
     active: bool,
@@ -80,6 +99,7 @@ impl Drop for TerminalGuard {
 }
 
 struct App {
+    language: Language,
     page: usize,
     selected: usize,
     query: String,
@@ -93,6 +113,7 @@ struct App {
 impl Default for App {
     fn default() -> Self {
         Self {
+            language: language(),
             page: 0,
             selected: 0,
             query: String::new(),
@@ -136,9 +157,9 @@ impl App {
         }
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => return true,
-            KeyCode::Tab | KeyCode::Right => self.change_page((self.page + 1) % PAGES.len()),
+            KeyCode::Tab | KeyCode::Right => self.change_page((self.page + 1) % PAGE_COUNT),
             KeyCode::BackTab | KeyCode::Left => {
-                self.change_page((self.page + PAGES.len() - 1) % PAGES.len())
+                self.change_page((self.page + PAGE_COUNT - 1) % PAGE_COUNT)
             }
             KeyCode::Char(ch @ '1'..='7') => self.change_page((ch as usize) - ('1' as usize)),
             KeyCode::Up => self.selected = self.selected.saturating_sub(1),
@@ -147,6 +168,13 @@ impl App {
             KeyCode::PageDown => self.selected = self.selected.saturating_add(10),
             KeyCode::Home => self.selected = 0,
             KeyCode::End => self.selected = usize::MAX,
+            KeyCode::Char('l') => {
+                self.language = match self.language {
+                    Language::English => Language::Portuguese,
+                    Language::Portuguese => Language::Spanish,
+                    Language::Spanish => Language::English,
+                }
+            }
             KeyCode::Char(' ') => self.paused = !self.paused,
             KeyCode::Char('/') => {
                 self.change_page(5);
@@ -196,7 +224,7 @@ impl App {
 
 fn compact(value: Option<u64>) -> String {
     let Some(bytes) = value else {
-        return "N/A".into();
+        return tr("N/A", "N/D", "N/D").into();
     };
     for (unit, scale) in [
         ("TiB", 1u64 << 40),
@@ -212,16 +240,16 @@ fn compact(value: Option<u64>) -> String {
 }
 
 fn percent(value: Option<f64>) -> String {
-    value.map_or_else(|| "N/A".into(), |v| format!("{v:.2}%"))
+    value.map_or_else(|| tr("N/A", "N/D", "N/D").into(), |v| format!("{v:.2}%"))
 }
 
 fn rate(value: Option<f64>) -> String {
-    value.map_or_else(|| "N/A".into(), |v| format!("{v:.2} B/s"))
+    value.map_or_else(|| tr("N/A", "N/D", "N/D").into(), |v| format!("{v:.2} B/s"))
 }
 
 fn bar(value: Option<f64>) -> String {
     let Some(value) = value.filter(|v| v.is_finite()) else {
-        return "[----------] N/A".into();
+        return tr("[----------] N/A", "[----------] N/D", "[----------] N/D").into();
     };
     let n = (value.clamp(0.0, 100.0) / 10.0).round() as usize;
     format!(
@@ -280,7 +308,11 @@ fn memory_rows(frame: &SampleFrame) -> Vec<ViewRow> {
 
 fn build_rows(app: &App, width: usize) -> Vec<ViewRow> {
     let Some(frame) = app.latest.as_deref() else {
-        return vec![ViewRow::new("Waiting for the first measured interval...")];
+        return vec![ViewRow::new(tr(
+            "Waiting for the first measured interval...",
+            "Aguardando o primeiro intervalo medido...",
+            "Esperando el primer intervalo medido...",
+        ))];
     };
     let current = &frame.current.metrics;
     let old = &frame.previous.metrics;
@@ -289,24 +321,42 @@ fn build_rows(app: &App, width: usize) -> Vec<ViewRow> {
             let mut rows = vec![ViewRow::new(format!("CPU   {}", bar(frame.cpu_percent())))];
             rows.extend(memory_rows(frame));
             let n = width.saturating_sub(12).min(120);
-            rows.push(ViewRow::new(format!(
+            rows.push(ViewRow::new(lf!(
                 "CPU hist  {}",
+                "Hist CPU  {}",
+                "Hist CPU  {}",
                 history_line(app.history.iter().map(|p| p.cpu_percent), n)
             )));
-            rows.push(ViewRow::new(format!(
+            rows.push(ViewRow::new(lf!(
                 "RAM hist  {}",
+                "Hist RAM  {}",
+                "Hist RAM  {}",
                 history_line(app.history.iter().map(|p| p.ram_percent), n)
             )));
-            rows.push(ViewRow::new(format!(
+            rows.push(ViewRow::new(lf!(
                 "Swap hist {}",
+                "Hist Swap {}",
+                "Hist Swap {}",
                 history_line(app.history.iter().map(|p| p.swap_percent), n)
             )));
-            rows.push(ViewRow::new("History: low to high blocks; · = unavailable"));
-            rows.push(ViewRow::new(format!(
+            rows.push(ViewRow::new(tr(
+                "History: low to high blocks; · = unavailable",
+                "Histórico: blocos baixos a altos; · = indisponível",
+                "Historial: bloques bajos a altos; · = no disponible",
+            )));
+            rows.push(ViewRow::new(lf!(
                 "Processes: {}",
+                "Processos: {}",
+                "Procesos: {}",
                 frame.current.processes.as_ref().map_or_else(
-                    || "N/A".into(),
-                    |p| format!("{} visible, {} skipped", p.processes.len(), p.skipped)
+                    || tr("N/A", "N/D", "N/D").into(),
+                    |p| lf!(
+                        "{} visible, {} skipped",
+                        "{} visíveis, {} ignorados",
+                        "{} visibles, {} omitidos",
+                        p.processes.len(),
+                        p.skipped
+                    )
                 )
             )));
             rows
@@ -327,7 +377,13 @@ fn build_rows(app: &App, width: usize) -> Vec<ViewRow> {
         }
         2 => memory_rows(frame),
         3 => current.disks.as_ref().map_or_else(
-            || vec![ViewRow::new("Disk source unavailable")],
+            || {
+                vec![ViewRow::new(tr(
+                    "Disk source unavailable",
+                    "Fonte de discos indisponível",
+                    "Fuente de discos no disponible",
+                ))]
+            },
             |disks| {
                 disks
                     .iter()
@@ -338,18 +394,30 @@ fn build_rows(app: &App, width: usize) -> Vec<ViewRow> {
                             .and_then(|d| d.get(name))
                             .and_then(|prev| disk.rates_since(*prev, frame.elapsed));
                         ViewRow {
-                            text: format!(
+                            text: lf!(
                                 "{}  R {}  W {}",
+                                "{}  L {}  E {}",
+                                "{}  L {}  E {}",
                                 safe_text(Some(name)),
                                 rate(r.map(|v| v.read_bytes_per_sec)),
                                 rate(r.map(|v| v.write_bytes_per_sec))
                             ),
                             detail: r.map_or_else(
-                                || "IOPS unavailable; no compatible baseline".into(),
+                                || {
+                                    tr(
+                                        "IOPS unavailable; no compatible baseline",
+                                        "IOPS indisponível; sem amostra anterior compatível",
+                                        "IOPS no disponible; sin muestra anterior compatible",
+                                    )
+                                    .into()
+                                },
                                 |v| {
-                                    format!(
+                                    lf!(
                                         "Read {:.2} IOPS | Write {:.2} IOPS",
-                                        v.read_ops_per_sec, v.write_ops_per_sec
+                                        "Leitura {:.2} IOPS | Escrita {:.2} IOPS",
+                                        "Lectura {:.2} IOPS | Escritura {:.2} IOPS",
+                                        v.read_ops_per_sec,
+                                        v.write_ops_per_sec
                                     )
                                 },
                             ),
@@ -359,7 +427,13 @@ fn build_rows(app: &App, width: usize) -> Vec<ViewRow> {
             },
         ),
         4 => current.network.as_ref().map_or_else(
-            || vec![ViewRow::new("Network source unavailable")],
+            || {
+                vec![ViewRow::new(tr(
+                    "Network source unavailable",
+                    "Fonte de rede indisponível",
+                    "Fuente de red no disponible",
+                ))]
+            },
             |net| {
                 net.iter()
                     .map(|(name, iface)| {
@@ -376,8 +450,10 @@ fn build_rows(app: &App, width: usize) -> Vec<ViewRow> {
                                 rate(r.map(|v| v.rx_bytes_per_sec)),
                                 rate(r.map(|v| v.tx_bytes_per_sec))
                             ),
-                            detail: format!(
+                            detail: lf!(
                                 "ifindex {} | received {} | sent {}",
+                                "ifindex {} | recebido {} | enviado {}",
+                                "ifindex {} | recibido {} | enviado {}",
                                 iface.ifindex,
                                 compact(Some(iface.rx_bytes)),
                                 compact(Some(iface.tx_bytes))
@@ -389,7 +465,11 @@ fn build_rows(app: &App, width: usize) -> Vec<ViewRow> {
         ),
         5 | 6 => {
             let Some(snapshot) = &frame.current.processes else {
-                return vec![ViewRow::new("Process source unavailable")];
+                return vec![ViewRow::new(tr(
+                    "Process source unavailable",
+                    "Fonte de processos indisponível",
+                    "Fuente de procesos no disponible",
+                ))];
             };
             let empty = ProcessSnapshot {
                 processes: BTreeMap::new(),
@@ -429,13 +509,16 @@ fn build_rows(app: &App, width: usize) -> Vec<ViewRow> {
                     p.state,
                     safe_text(Some(&p.name))
                 ),
-                detail: format!(
+                detail: lf!(
                     "PID {} | PPID {} | UID {} | age {} s | start ticks {}",
+                    "PID {} | PPID {} | UID {} | idade {} s | ticks iniciais {}",
+                    "PID {} | PPID {} | UID {} | edad {} s | ticks iniciales {}",
                     p.identity.pid,
                     p.parent_pid,
-                    p.real_uid.map_or_else(|| "N/A".into(), |v| v.to_string()),
+                    p.real_uid
+                        .map_or_else(|| tr("N/A", "N/D", "N/D").into(), |v| v.to_string()),
                     p.age_seconds
-                        .map_or_else(|| "N/A".into(), |v| format!("{v:.1}")),
+                        .map_or_else(|| tr("N/A", "N/D", "N/D").into(), |v| format!("{v:.1}")),
                     p.identity.start_ticks
                 ),
             })
@@ -446,6 +529,10 @@ fn build_rows(app: &App, width: usize) -> Vec<ViewRow> {
 }
 
 fn render(frame: &mut Frame<'_>, app: &mut App) {
+    with_language(app.language, || render_localized(frame, app));
+}
+
+fn render_localized(frame: &mut Frame<'_>, app: &mut App) {
     let area = frame.area();
     frame.render_widget(
         Block::default().style(Style::default().bg(GRAPHITE).fg(WHITE)),
@@ -453,7 +540,11 @@ fn render(frame: &mut Frame<'_>, app: &mut App) {
     );
     if area.width < 60 || area.height < 16 {
         frame.render_widget(
-            Paragraph::new("Copperlid: enlarge terminal to 60x16. Ctrl+C or q to quit."),
+            Paragraph::new(tr(
+                "Copperlid: enlarge terminal to 60x16. Ctrl+C or q to quit.",
+                "Copperlid: amplie o terminal para 60x16. Ctrl+C ou q para sair.",
+                "Copperlid: amplía la terminal a 60x16. Ctrl+C o q para salir.",
+            )),
             area,
         );
         return;
@@ -463,21 +554,31 @@ fn render(frame: &mut Frame<'_>, app: &mut App) {
         Constraint::Length(3),
         Constraint::Min(5),
         Constraint::Length(3),
-        Constraint::Length(2),
+        Constraint::Length(3),
     ])
     .split(area);
     let mode = if app.paused {
-        "PAUSED (display)"
+        tr("PAUSED (display)", "PAUSADO (tela)", "PAUSADO (pantalla)")
     } else {
-        "LIVE"
+        tr("LIVE", "AO VIVO", "EN VIVO")
     };
     let status = app.latest.as_ref().map_or_else(
-        || format!("Warming up | {mode}"),
+        || {
+            lf!(
+                "Warming up | {mode}",
+                "Aguardando amostra | {mode}",
+                "Esperando muestra | {mode}",
+                mode = mode
+            )
+        },
         |f| {
-            format!(
+            lf!(
                 "Sample {} | {:.3}s | {mode}",
+                "Amostra {} | {:.3}s | {mode}",
+                "Muestra {} | {:.3}s | {mode}",
                 f.sequence,
-                f.elapsed.as_secs_f64()
+                f.elapsed.as_secs_f64(),
+                mode = mode
             )
         },
     );
@@ -486,11 +587,7 @@ fn render(frame: &mut Frame<'_>, app: &mut App) {
             .style(Style::default().fg(MINT).add_modifier(Modifier::BOLD)),
         regions[0],
     );
-    let tabs = if area.width < 85 {
-        ["Over", "CPU", "RAM", "Disk", "Net", "Proc", "Tree"]
-    } else {
-        PAGES
-    };
+    let tabs = pages(area.width < 85);
     frame.render_widget(
         Tabs::new(tabs)
             .select(app.page)
@@ -517,18 +614,43 @@ fn render(frame: &mut Frame<'_>, app: &mut App) {
         })
         .collect();
     let title = match app.page {
-        3 => "Whole device I/O (capacity: copperlid volumes)".into(),
-        4 => "Interface traffic (not internet-only)".into(),
-        5 => format!(
-            "PID | CPU% | RSS | S | NAME — {:?} — {} matches",
-            app.sort,
+        3 => tr(
+            "Whole device I/O (capacity: copperlid volumes)",
+            "E/S de disco (capacidade: copperlid volumes)",
+            "E/S de disco (capacidad: copperlid volumes)",
+        )
+        .into(),
+        4 => tr(
+            "Interface traffic (not internet-only)",
+            "Tráfego de interfaces (não só internet)",
+            "Tráfico de interfaces (no solo internet)",
+        )
+        .into(),
+        5 => lf!(
+            "PID | CPU% | RSS | S | NAME — {} — {} matches",
+            "PID | CPU% | RSS | E | NOME — {} — {} resultados",
+            "PID | CPU% | RSS | E | NOMBRE — {} — {} resultados",
+            match app.sort {
+                Sort::Cpu => "CPU",
+                Sort::Memory => tr("Memory", "Memória", "Memoria"),
+                Sort::Pid => "PID",
+            },
             rows.len()
         ),
-        6 => "Best-effort process tree".into(),
-        _ => PAGES[app.page].to_owned(),
+        6 => tr(
+            "Best-effort process tree",
+            "Árvore aproximada de processos",
+            "Árbol aproximado de procesos",
+        )
+        .into(),
+        _ => pages(false)[app.page].to_owned(),
     };
     let list = if items.is_empty() {
-        List::new([ListItem::new("No matching entries")])
+        List::new([ListItem::new(tr(
+            "No matching entries",
+            "Nenhuma entrada correspondente",
+            "Ninguna entrada coincidente",
+        ))])
     } else {
         List::new(items)
     };
@@ -538,19 +660,30 @@ fn render(frame: &mut Frame<'_>, app: &mut App) {
     );
     let detail = rows.get(app.selected).map_or("", |r| r.detail.as_str());
     let search = if app.page == 5 {
-        format!(
+        lf!(
             "Search{}: {}",
-            if app.editing { " (editing)" } else { "" },
+            "Busca{}: {}",
+            "Buscar{}: {}",
+            if app.editing {
+                tr(" (editing)", " (editando)", " (editando)")
+            } else {
+                ""
+            },
             safe_text(Some(&app.query))
         )
     } else {
-        "Read-only | Local | Offline".into()
+        tr(
+            "Read-only | Local | Offline",
+            "Somente leitura | Local | Offline",
+            "Solo lectura | Local | Sin conexión",
+        )
+        .into()
     };
     frame.render_widget(
         Paragraph::new(format!("{search}\n{detail}")).block(Block::default().borders(Borders::TOP)),
         regions[3],
     );
-    frame.render_widget(Paragraph::new("1-7/Tab: tabs | arrows/PgUp/PgDn: select | Space: pause\n/: search | s: sort | x: clear | q/Esc: quit | Ctrl+C: quit"), regions[4]);
+    frame.render_widget(Paragraph::new(tr("1-7/Tab: pages | arrows/PgUp/PgDn: select\nSpace: pause | /: search | s: sort | x: clear\nl: language | q/Esc/Ctrl+C: quit", "1-7/Tab: abas | setas/PgUp/PgDn: selecionar\nEspaço: pausa | /: busca | s: ordenar | x: limpar\nl: idioma | q/Esc/Ctrl+C: sair", "1-7/Tab: pestañas | flechas/PgUp/PgDn: elegir\nEspacio: pausa | /: buscar | s: ordenar | x: limpiar\nl: idioma | q/Esc/Ctrl+C: salir")).wrap(Wrap { trim: true }), regions[4]);
 }
 
 fn event_loop<B: Backend>(engine: &Engine, terminal: &mut Terminal<B>) -> io::Result<()> {
@@ -560,7 +693,11 @@ fn event_loop<B: Backend>(engine: &Engine, terminal: &mut Terminal<B>) -> io::Re
         dirty |= app.refresh(engine)?;
         if engine.is_finished()? {
             let _ = engine.wait_after(u64::MAX, Duration::ZERO)?;
-            return Err(io::Error::other("sampling worker stopped unexpectedly"));
+            return Err(io::Error::other(tr(
+                "sampling worker stopped unexpectedly",
+                "coletor interrompido inesperadamente",
+                "colector detenido inesperadamente",
+            )));
         }
         if dirty {
             terminal.draw(|frame| render(frame, &mut app))?;
@@ -585,13 +722,21 @@ pub(super) fn run() -> io::Result<()> {
     if !cfg!(target_os = "linux") {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "native TUI collection is currently supported only on Linux",
+            tr(
+                "native TUI collection is currently supported only on Linux",
+                "coleta nativa da TUI disponível apenas no Linux",
+                "recopilación nativa de TUI disponible solo en Linux",
+            ),
         ));
     }
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "TUI requires an interactive terminal",
+            tr(
+                "TUI requires an interactive terminal",
+                "TUI requer um terminal interativo",
+                "TUI requiere una terminal interactiva",
+            ),
         ));
     }
     let mut engine = Engine::start(NativeCollector, Config::default())?;
@@ -613,6 +758,24 @@ mod tests {
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn language_cycles_without_resetting_navigation_or_search() {
+        let mut app = App::default();
+        app.change_page(5);
+        app.query = "fixture".into();
+        app.paused = true;
+        app.key(key(KeyCode::Char('l')));
+        assert_eq!(app.language, Language::Portuguese);
+        assert_eq!(app.page, 5);
+        assert_eq!(app.query, "fixture");
+        assert!(app.paused);
+        with_language(app.language, || assert_eq!(pages(false)[0], "Visão geral"));
+        app.key(key(KeyCode::Char('l')));
+        assert_eq!(app.language, Language::Spanish);
+        app.key(key(KeyCode::Char('l')));
+        assert_eq!(app.language, Language::English);
     }
 
     #[test]
@@ -718,11 +881,14 @@ mod tests {
     fn draws_all_pages_and_small_terminal_without_native_io() {
         let mut app = App::default();
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        for page in 0..PAGES.len() {
-            app.change_page(page);
-            app.selected = usize::MAX;
-            terminal.draw(|frame| render(frame, &mut app)).unwrap();
-            assert_eq!(app.selected, 0);
+        for language in [Language::English, Language::Portuguese, Language::Spanish] {
+            app.language = language;
+            for page in 0..PAGE_COUNT {
+                app.change_page(page);
+                app.selected = usize::MAX;
+                terminal.draw(|frame| render(frame, &mut app)).unwrap();
+                assert_eq!(app.selected, 0);
+            }
         }
         let mut small = Terminal::new(TestBackend::new(20, 8)).unwrap();
         small.draw(|frame| render(frame, &mut app)).unwrap();

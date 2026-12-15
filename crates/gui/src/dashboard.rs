@@ -647,9 +647,13 @@ fn summary_text(frame: &Frame, format: Format) -> io::Result<String> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid summary UTF-8"))
 }
 
+fn normalized_guide(text: &str) -> String {
+    text.replace("\r\n", "\n")
+}
+
 fn guide(ui: &mut Ui) {
     // Keep the reviewed CLI text, but present it as topics rather than a terminal dump.
-    let guide = crate::localize::language().guide();
+    let guide = normalized_guide(crate::localize::language().guide());
     ui.label(tr(
         "Choose a topic to learn what each measurement means.",
         "Escolha um assunto para entender cada medição.",
@@ -1787,8 +1791,9 @@ mod tests {
 
     #[test]
     fn educational_topics_are_present_in_all_locales() {
+        assert_eq!(normalized_guide("A\r\n\r\nB"), "A\n\nB");
         for language in [Language::English, Language::Portuguese, Language::Spanish] {
-            let text = language.guide();
+            let text = normalized_guide(language.guide());
             let topics = text.split("\n\n").nth(2).unwrap();
             assert_eq!(
                 topics.lines().filter(|line| line.contains(" — ")).count(),

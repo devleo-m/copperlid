@@ -1,5 +1,6 @@
 //! Finite, plain-text system resource sampling for the CLI prototype.
 
+use crate::{locale::tr, localized_writeln as lw};
 use copperlid_core::metrics::{CapacityUsage, CpuTimes, MetricsSnapshot};
 use std::{
     io::{self, Write},
@@ -7,7 +8,10 @@ use std::{
 };
 
 fn format_percent(value: Option<f64>) -> String {
-    value.map_or_else(|| "Unavailable".into(), |value| format!("{value:.2}%"))
+    value.map_or_else(
+        || tr("Unavailable", "Indisponível", "No disponible").into(),
+        |value| format!("{value:.2}%"),
+    )
 }
 
 fn write_cpu(
@@ -16,10 +20,18 @@ fn write_cpu(
     current: Option<&CpuTimes>,
 ) -> io::Result<()> {
     let Some(current) = current else {
-        return writeln!(out, "CPU total: Unavailable (source missing or invalid)");
+        return writeln!(
+            out,
+            "{}",
+            tr(
+                "CPU total: Unavailable (source missing or invalid)",
+                "CPU total: Indisponível (fonte ausente ou inválida)",
+                "CPU total: No disponible (fuente ausente o no válida)"
+            )
+        );
     };
     let total = previous.map_or_else(
-        || "Warming up".into(),
+        || tr("Warming up", "Aguardando amostra", "Esperando muestra").into(),
         |old| format_percent(current.total_utilization_since(old)),
     );
     writeln!(out, "CPU total: {total}")?;
@@ -28,7 +40,7 @@ fn write_cpu(
             Some(old) if old.logical.contains_key(id) => {
                 format_percent(current.logical_utilization_since(old, *id))
             }
-            _ => "Warming up".into(),
+            _ => tr("Warming up", "Aguardando amostra", "Esperando muestra").into(),
         };
         writeln!(out, "CPU {id}: {usage}")?;
     }
@@ -43,13 +55,30 @@ fn write_capacity(
 ) -> io::Result<()> {
     let usage = CapacityUsage::from_total_available(total, available);
     writeln!(out, "{name} total: {}", crate::format_bytes(total))?;
-    writeln!(out, "{name} available: {}", crate::format_bytes(available))?;
-    writeln!(
+    lw!(
+        out,
+        "{name} available: {}",
+        "{name} disponível: {}",
+        "{name} disponible: {}",
+        crate::format_bytes(available),
+        name = name
+    )?;
+    lw!(
         out,
         "{name} used: {}",
-        crate::format_bytes(usage.used_bytes)
+        "{name} usada: {}",
+        "{name} usada: {}",
+        crate::format_bytes(usage.used_bytes),
+        name = name
     )?;
-    writeln!(out, "{name} utilization: {}", format_percent(usage.percent))
+    lw!(
+        out,
+        "{name} utilization: {}",
+        "{name} utilização: {}",
+        "{name} utilización: {}",
+        format_percent(usage.percent),
+        name = name
+    )
 }
 
 pub fn write_sample(
@@ -60,13 +89,25 @@ pub fn write_sample(
     previous: &MetricsSnapshot,
     current: &MetricsSnapshot,
 ) -> io::Result<()> {
-    writeln!(
+    lw!(
         out,
         "\nSAMPLE {index}/{count} ({:.3} s)",
-        elapsed.as_secs_f64()
+        "\nAMOSTRA {index}/{count} ({:.3} s)",
+        "\nMUESTRA {index}/{count} ({:.3} s)",
+        elapsed.as_secs_f64(),
+        index = index,
+        count = count
     )?;
     if elapsed.is_zero() {
-        writeln!(out, "CPU total: Unavailable (invalid interval)")?;
+        writeln!(
+            out,
+            "{}",
+            tr(
+                "CPU total: Unavailable (invalid interval)",
+                "CPU total: Indisponível (intervalo inválido)",
+                "CPU total: No disponible (intervalo no válido)"
+            )
+        )?;
     } else {
         write_cpu(out, previous.cpu.as_ref(), current.cpu.as_ref())?;
     }
@@ -74,7 +115,15 @@ pub fn write_sample(
         write_capacity(out, "RAM", memory.total_bytes, memory.available_bytes)?;
         write_capacity(out, "Swap", memory.swap_total_bytes, memory.swap_free_bytes)?;
     } else {
-        writeln!(out, "RAM and swap: Unavailable (source missing or invalid)")?;
+        writeln!(
+            out,
+            "{}",
+            tr(
+                "RAM and swap: Unavailable (source missing or invalid)",
+                "RAM e swap: Indisponíveis (fonte ausente ou inválida)",
+                "RAM y swap: No disponibles (fuente ausente o no válida)"
+            )
+        )?;
     }
     crate::io_view::write_rates(out, previous, current, elapsed)
 }
