@@ -1,6 +1,7 @@
 //! Native desktop entry point. Headless arguments never initialize graphics.
 #![forbid(unsafe_code)]
 
+mod brand;
 mod dashboard;
 mod localize;
 mod widgets;
@@ -70,7 +71,8 @@ fn run(language: Language, args: &[std::ffi::OsString]) -> ExitCode {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1200.0, 800.0])
+            .with_icon(brand::window_icon())
+            .with_inner_size([1320.0, 880.0])
             .with_min_inner_size([760.0, 480.0]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()

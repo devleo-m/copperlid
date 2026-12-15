@@ -31,7 +31,46 @@ pub fn apply_theme(ctx: &egui::Context, dark: bool) {
     } else {
         Color32::from_rgb(193, 233, 213)
     };
-    style.spacing.item_spacing = vec2(10.0, 9.0);
+    style.spacing.item_spacing = vec2(10.0, 10.0);
+    style.spacing.interact_size = vec2(40.0, 30.0);
+    for (kind, size) in [
+        (egui::TextStyle::Body, 15.0),
+        (egui::TextStyle::Button, 15.0),
+        (egui::TextStyle::Small, 12.5),
+        (egui::TextStyle::Heading, 21.0),
+    ] {
+        style
+            .text_styles
+            .insert(kind, egui::FontId::proportional(size));
+    }
+    let muted = if dark {
+        Color32::from_rgb(164, 181, 194)
+    } else {
+        Color32::from_rgb(73, 90, 104)
+    };
+    style.visuals.widgets.noninteractive.fg_stroke.color = muted;
+    let (inactive, hover, active) = if dark {
+        (
+            Color32::from_rgb(36, 44, 52),
+            Color32::from_rgb(47, 61, 70),
+            Color32::from_rgb(34, 70, 55),
+        )
+    } else {
+        (
+            Color32::from_rgb(230, 236, 239),
+            Color32::from_rgb(211, 225, 229),
+            Color32::from_rgb(193, 233, 213),
+        )
+    };
+    for (widget, color) in [
+        (&mut style.visuals.widgets.inactive, inactive),
+        (&mut style.visuals.widgets.hovered, hover),
+        (&mut style.visuals.widgets.active, active),
+    ] {
+        widget.bg_fill = color;
+        widget.weak_bg_fill = color;
+        widget.corner_radius = egui::CornerRadius::same(8);
+    }
     style.spacing.button_padding = vec2(12.0, 8.0);
     ctx.set_style(style);
 }
@@ -118,10 +157,77 @@ pub fn gauge(ui: &mut Ui, value: Option<f64>) {
     }
 }
 
-pub fn metric(ui: &mut Ui, title: &str, value: Option<f64>, detail: &str) {
+/// Help is available by hover or by activating the native focusable button.
+pub fn help(ui: &mut Ui, explanation: &str) {
+    let response = ui.small_button("i").on_hover_text(explanation);
+    let id = response.id.with("explanation");
+    let mut expanded = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<bool>(id))
+        .unwrap_or(false);
+    if response.clicked() {
+        expanded = !expanded;
+        ui.ctx().data_mut(|d| d.insert_temp(id, expanded));
+    }
+    if expanded {
+        ui.label(explanation);
+    }
+}
+
+pub fn heading_help(ui: &mut Ui, title: &str, explanation: &str) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(title).size(17.0).strong());
+        help(ui, explanation);
+    });
+}
+
+pub fn cpu_help() -> &'static str {
+    tr(
+        "Share of measured CPU time not idle or waiting for I/O, including steal. This is a measurement, not a health score.",
+        "Parcela do tempo medido da CPU que não está ociosa nem esperando E/S, incluindo steal. Não é uma nota de saúde.",
+        "Proporción del tiempo medido de CPU no inactivo ni en espera de E/S, incluyendo steal. No es una nota de salud.",
+    )
+}
+pub fn ram_help() -> &'static str {
+    tr(
+        "RAM holds working data. Used = total minus available. Available is the kernel estimate of memory usable without swapping.",
+        "A RAM guarda dados em uso. Usada = total menos disponível. Disponível é a estimativa do kernel de memória utilizável sem recorrer à swap.",
+        "La RAM guarda datos en uso. Usada = total menos disponible. Disponible es la estimación del kernel de memoria utilizable sin recurrir a swap.",
+    )
+}
+pub fn swap_help() -> &'static str {
+    tr(
+        "Swap stores memory pages outside physical RAM. High usage alone does not prove current memory pressure.",
+        "A swap guarda páginas de memória fora da RAM física. Uso elevado, sozinho, não comprova pressão atual de memória.",
+        "La swap guarda páginas de memoria fuera de la RAM física. Un uso alto por sí solo no demuestra presión actual de memoria.",
+    )
+}
+pub fn pid_help() -> &'static str {
+    tr(
+        "Process identifier. A PID can be reused after a process exits; Copperlid also checks its start ticks.",
+        "Identificador do processo. Um PID pode ser reutilizado após o término; o Copperlid também confere os ticks de início.",
+        "Identificador de proceso. Un PID puede reutilizarse al terminar; Copperlid también comprueba los ticks de inicio.",
+    )
+}
+pub fn process_cpu_help() -> &'static str {
+    tr(
+        "100% represents one logical CPU. A multithreaded process may exceed 100%.",
+        "100% representa uma CPU lógica. Um processo com várias threads pode superar 100%.",
+        "100% representa una CPU lógica. Un proceso con varios hilos puede superar el 100%.",
+    )
+}
+pub fn rss_help() -> &'static str {
+    tr(
+        "Resident set size: physical memory pages currently resident for this process. It can include shared pages; do not sum RSS as exclusive memory.",
+        "RSS: memória física residente do processo. Pode incluir páginas compartilhadas; não some RSS como memória exclusiva.",
+        "RSS: memoria física residente del proceso. Puede incluir páginas compartidas; no sume RSS como memoria exclusiva.",
+    )
+}
+
+pub fn metric(ui: &mut Ui, title: &str, value: Option<f64>, detail: &str, explanation: &str) {
     panel(ui, |ui| {
-        ui.weak(title);
-        ui.label(RichText::new(percent(value)).size(28.0).strong());
+        heading_help(ui, title, explanation);
+        ui.label(RichText::new(percent(value)).size(32.0).strong());
         gauge(ui, value);
         ui.label(detail);
     });
@@ -166,28 +272,70 @@ pub fn chart(
     name: &str,
     history: &[HistoryPoint],
     value: impl Fn(&HistoryPoint) -> Option<f64>,
+    color: Color32,
 ) {
     panel(ui, |ui| {
-        ui.label(RichText::new(name).strong().size(16.0));
-        ui.weak(tr(
-            "100% scale  /  measured time  /  gaps = unavailable",
-            "Escala 100%  /  tempo medido  /  lacunas = indisponível",
-            "Escala 100%  /  tiempo medido  /  huecos = no disponible",
-        ));
-        let (rect, _) = ui.allocate_exact_size(
-            vec2(ui.available_width().max(1.0), 108.0),
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(name).strong().size(17.0));
+            if let Some(last) = history.last() { ui.label(RichText::new(percent(value(last))).color(color).strong()); }
+            help(ui, tr("The Y axis is 0–100%. Time is measured, not assumed. Missing samples leave gaps; hover to inspect the nearest observation.", "O eixo Y vai de 0 a 100%. O tempo é medido. Amostras ausentes deixam lacunas; passe o mouse para consultar a observação mais próxima.", "El eje Y va de 0 a 100%. El tiempo se mide. Las muestras ausentes dejan huecos; pasa el ratón para consultar la observación más cercana."));
+        });
+        let (area, response) = ui.allocate_exact_size(
+            vec2(ui.available_width().max(1.0), 148.0),
             egui::Sense::hover(),
         );
+        if area.width() < 85.0 {
+            return;
+        }
+        let rect = egui::Rect::from_min_max(
+            pos2(area.left() + 42.0, area.top() + 9.0),
+            pos2(area.right() - 8.0, area.bottom() - 24.0),
+        );
+        let painter = ui.painter_at(area);
         let grid = ui.visuals().widgets.noninteractive.bg_stroke.color;
-        let painter = ui.painter_at(rect);
-        for fraction in [0.0, 0.5, 1.0] {
+        let text = ui.visuals().text_color();
+        let font = egui::FontId::proportional(11.5);
+        for fraction in [0.0_f32, 0.25, 0.5, 0.75, 1.0] {
             let y = rect.bottom() - rect.height() * fraction;
             painter.line_segment(
                 [pos2(rect.left(), y), pos2(rect.right(), y)],
                 Stroke::new(1.0_f32, grid),
             );
+            painter.text(
+                pos2(rect.left() - 6.0, y),
+                egui::Align2::RIGHT_CENTER,
+                format!("{:.0}%", fraction * 100.0),
+                font.clone(),
+                text,
+            );
         }
-        let lines = segments(history, value);
+        let span = history.first().zip(history.last()).map_or(0.0, |(a, b)| {
+            b.since_start.saturating_sub(a.since_start).as_secs_f64()
+        });
+        if span > 0.0 {
+            for fraction in [0.0_f32, 0.5, 1.0] {
+                let x = rect.left() + rect.width() * fraction;
+                let label = if fraction == 1.0 {
+                    tr("Latest", "Última", "Última").to_owned()
+                } else {
+                    format!("−{:.1} s", span * f64::from(1.0 - fraction))
+                };
+                painter.text(
+                    pos2(x, rect.bottom() + 8.0),
+                    if fraction == 0.0 {
+                        egui::Align2::LEFT_TOP
+                    } else if fraction == 1.0 {
+                        egui::Align2::RIGHT_TOP
+                    } else {
+                        egui::Align2::CENTER_TOP
+                    },
+                    label,
+                    font.clone(),
+                    text,
+                );
+            }
+        }
+        let lines = segments(history, &value);
         for [a, b] in &lines {
             let p = |(x, y): (f32, f32)| {
                 pos2(
@@ -195,7 +343,46 @@ pub fn chart(
                     rect.bottom() - y * rect.height(),
                 )
             };
-            painter.line_segment([p(*a), p(*b)], Stroke::new(2.0_f32, accent(ui)));
+            painter.line_segment([p(*a), p(*b)], Stroke::new(2.0_f32, color));
+        }
+        if let Some(pos) = response.hover_pos().filter(|p| rect.contains(*p))
+            && let Some(first) = history.first()
+            && span > 0.0
+        {
+            let target = f64::from((pos.x - rect.left()) / rect.width()) * span;
+            let elapsed = |p: &HistoryPoint| {
+                p.since_start
+                    .saturating_sub(first.since_start)
+                    .as_secs_f64()
+            };
+            if let Some(sample) = history.iter().min_by(|a, b| {
+                (elapsed(a) - target)
+                    .abs()
+                    .total_cmp(&(elapsed(b) - target).abs())
+            }) {
+                let x = rect.left() + (elapsed(sample) / span) as f32 * rect.width();
+                painter.line_segment(
+                    [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                    Stroke::new(1.0_f32, text),
+                );
+                if let Some(v) =
+                    value(sample).filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+                {
+                    painter.circle_filled(
+                        pos2(x, rect.bottom() - (v / 100.0) as f32 * rect.height()),
+                        3.0,
+                        color,
+                    );
+                }
+                response.on_hover_text(lf!(
+                    "Sample #{} | {:.1} s from latest | {}",
+                    "Amostra #{} | {:.1} s antes da última | {}",
+                    "Muestra #{} | {:.1} s antes de la última | {}",
+                    sample.sequence,
+                    span - elapsed(sample),
+                    percent(value(sample))
+                ));
+            }
         }
         if lines.is_empty() {
             ui.weak(tr(
@@ -205,12 +392,28 @@ pub fn chart(
             ));
         }
         ui.weak(lf!(
-            "{} retained points",
-            "{} pontos retidos",
-            "{} puntos retenidos",
-            history.len()
+            "{} points · {:.1} s measured",
+            "{} pontos · {:.1} s medidos",
+            "{} puntos · {:.1} s medidos",
+            history.len(),
+            span
         ));
     });
+}
+
+pub fn ram_color(ui: &Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        Color32::from_rgb(116, 185, 255)
+    } else {
+        Color32::from_rgb(27, 99, 170)
+    }
+}
+pub fn swap_color(ui: &Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        Color32::from_rgb(224, 174, 101)
+    } else {
+        Color32::from_rgb(145, 84, 15)
+    }
 }
 
 #[cfg(test)]
