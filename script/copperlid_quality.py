@@ -2,6 +2,7 @@
 """Collect local BM-012 evidence. No installation, upload, or privilege elevation."""
 import argparse
 import csv
+import hashlib
 import io
 import json
 import math
@@ -217,6 +218,129 @@ def advisory(repo):
     return ('FAIL' if count else 'PENDING' if warnings or result.returncode else 'PASS'), '\n'.join(details)
 
 
+# Cargo's selected Linux build/runtime tree is narrower than the all-target lockfile.
+TARGET = 'x86_64-unknown-linux-gnu'
+
+
+def linux_packages(tree, packages):
+    by_key = {}
+    for package in packages:
+        key = (package['name'], package['version'])
+        by_key.setdefault(key, []).append(package)
+    selected = {}
+    for line in tree.splitlines():
+        if not line.strip() or line.strip() == '[build-dependencies]':
+            continue
+        match = re.match(r'^([A-Za-z0-9_-]+) v([^\s]+)(?:\s.*)?$', line.strip())
+        if not match or len(by_key.get(match.groups(), [])) != 1:
+            raise ValueError('unrecognized or ambiguous Cargo tree entry: ' + line[:200])
+        package = by_key[match.groups()][0]
+        selected[match.groups()] = package
+    if not selected or not any(p.get('source') for p in selected.values()):
+        raise ValueError('empty external Linux package selection')
+    return [selected[key] for key in sorted(selected)]
+
+
+def notice_name(name):
+    upper = name.upper()
+    return any(upper == prefix or upper.startswith((prefix + '.', prefix + '-', prefix + '_'))
+               for prefix in ('LICENSE', 'LICENCE', 'COPYING', 'NOTICE', 'COPYRIGHT', 'OFL', 'UNLICENSE', 'FONT-LICENSE'))
+
+
+def license_candidates(package):
+    root = Path(package['manifest_path']).parent.resolve(strict=True)
+    found = set()
+    declared = package.get('license_file')
+    if declared:
+        path = root / declared
+        if not path.resolve().is_relative_to(root) or path.is_symlink() or not path.is_file():
+            raise ValueError('invalid or unavailable declared license file: ' + package['name'])
+        found.add(path)
+    # Include nested bundled font/asset notices. These are candidates, not a proof
+    # that every applicable copyright or native-library obligation is covered.
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if d not in ('.git', 'target') and not (Path(directory) / d).is_symlink())
+        for filename in sorted(files):
+            if notice_name(filename):
+                path = Path(directory) / filename
+                if path.is_symlink():
+                    raise ValueError('symlink notice requires manual review: ' + package['name'])
+                if path.is_file():
+                    found.add(path)
+    return root, sorted(found)
+
+
+def redistribution_evidence(repo):
+    tree = checked(repo, 'cargo', 'tree', '--locked', '--offline', '--target', TARGET,
+                   '-p', 'copperlid-cli', '-p', 'copperlid-gui', '--edges', 'normal,build',
+                   '--prefix', 'none', '--format', '{p}', timeout=90)
+    metadata = json.loads(checked(repo, 'cargo', 'metadata', '--locked', '--offline',
+                                  '--format-version', '1', '--filter-platform', TARGET, timeout=90))
+    packages = [p for p in linux_packages(tree, metadata['packages']) if p.get('source')]
+    lines = [f'Selected external Linux build/runtime packages: {len(packages)}',
+             'Review candidates only; includes build-only dependencies, not a binary SBOM.',
+             'Candidate texts are decoded as UTF-8, with report indentation and normalized line endings; hashes refer to original bytes. No license choice is made.', '']
+    missing = []
+    size = 0
+    for package in packages:
+        name = f"{package['name']} {package['version']}"
+        lines.append(f"{name} | {package.get('license') or 'UNDECLARED'}")
+        try:
+            root, paths = license_candidates(package)
+            if not paths:
+                missing.append(name + ': no candidate text found')
+            for path in paths:
+                data = path.read_bytes() if path.stat().st_size <= 512 * 1024 else None
+                if data is None or len(data) > 512 * 1024 or size + len(data) > 24 * 1024 * 1024:
+                    raise ValueError('notice exceeds review size budget')
+                size += len(data)
+                content = data.decode('utf-8-sig')
+                lines.extend([f'  FILE {path.relative_to(root)} | SHA256 {hashlib.sha256(data).hexdigest()}',
+                              *['    ' + line for line in content.splitlines()], ''])
+        except (OSError, ValueError) as error:
+            missing.append(name + ': ' + str(error))
+        lines.append('')
+    lines.extend(['Packages requiring extra notice review: ' + str(len(missing)), *missing,
+                  'Review actual applicable license texts, attribution, embedded fonts/assets, native libraries and packaging obligations. No redistribution approval.'])
+    return ('PENDING', '\n'.join(lines))
+
+
+def residual_paths(repo):
+    lines = ['Selected Linux normal/build reverse trees (not a reachability proof).',
+             'Both RustSec entries are informational maintenance warnings with no patched version.',
+             'https://rustsec.org/advisories/RUSTSEC-2024-0436.html',
+             'https://rustsec.org/advisories/RUSTSEC-2026-0192.html']
+    for spec in ('paste@1.0.15', 'ttf-parser@0.25.1'):
+        result = command(repo, 'cargo', 'tree', '--locked', '--offline', '--target', TARGET,
+                         '--edges', 'normal,build', '-i', spec, timeout=90)
+        lines.append(f'--- {spec} (exit {result.returncode}) ---')
+        if result.returncode:
+            lines.append('Tree query not resolved; review required: ' + result.stderr[-1500:])
+        elif result.stdout.strip():
+            lines.append(result.stdout.strip())
+        else:
+            lines.append('No reverse tree printed for this target; not proof of absence from the lockfile.')
+            if result.stderr.strip():
+                lines.append(result.stderr[-1500:])
+    lines.append('Keep advisories visible. Document acceptance or remediation before release; rerun fresh audit separately.')
+    return '\n'.join(lines)
+
+
+def native_links(repo, binaries):
+    if not shutil.which('readelf'):
+        return 'readelf unavailable; native library review pending (binutils).'
+    lines = ['Direct ELF NEEDED entries only; not a complete runtime dependency or license inventory.']
+    for binary in binaries:
+        output = checked(repo, 'readelf', '-d', str(binary))
+        lines.append(binary.name + ':')
+        lines.extend(line.strip() for line in output.splitlines() if '(NEEDED)' in line)
+    return '\n'.join(lines)
+
+
+def duration_valid(duration, attached):
+    return 5 <= duration <= (1800 if attached else 45)
+
+
 def report_path(repo, suffix):
     branch = checked(repo, 'git', 'branch', '--show-current').strip() or 'detached'
     branch = re.sub(r'[^A-Za-z0-9._-]', '-', branch)
@@ -244,17 +368,26 @@ def save_report(path, lines):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--duration', type=int, choices=range(5, 46), default=12, metavar='5-45')
+    parser.add_argument('--duration', type=int, default=12, metavar='SECONDS', help='5-45 for finite CLI; 5-1800 for attached process.')
+    parser.add_argument('--kind', choices=('gui', 'tui'), help='Label and verify an attached GUI or TUI executable; stable report name.')
+    parser.add_argument('--release-review', action='store_true', help='Collect private redistribution candidates and dependency paths; no approval implied.')
     parser.add_argument('--audit', action='store_true', help='Explicitly allow cargo-audit to update/query RustSec (network may be used).')
     parser.add_argument('--pid', type=int, help='Observe an already running Copperlid release CLI/TUI/GUI; never terminate it.')
     args = parser.parse_args()
-    if args.pid is not None and (args.pid <= 0 or args.audit):
-        parser.error('--pid requires a positive PID and cannot be combined with --audit')
+    if args.pid is not None and (args.pid <= 0 or args.audit or args.release_review):
+        parser.error('--pid requires a positive PID and cannot be combined with --audit or --release-review')
+    if args.kind and args.pid is None:
+        parser.error('--kind requires --pid')
+    if args.release_review and args.audit:
+        parser.error('run --audit separately to retain its own report')
+    if not duration_valid(args.duration, args.pid is not None):
+        parser.error('duration must be 5-45 seconds for CLI or 5-1800 for attached processes')
     if os.getuid() == 0 or os.getuid() != os.geteuid():
         parser.error('run as an ordinary Linux user, not root or setuid')
     os.umask(0o077)
     repo = Path(checked(Path.cwd(), 'git', 'rev-parse', '--show-toplevel').strip()).resolve()
-    path = report_path(repo, f'quality-pid-{args.pid}' if args.pid is not None else 'quality')
+    suffix = 'release-review' if args.release_review else 'quality-' + args.kind if args.kind else f'quality-pid-{args.pid}' if args.pid is not None else 'quality'
+    path = report_path(repo, suffix)
     lines = ['# Copperlid BM-012 — local evidence', '', 'Local report; review before sharing.', '',
              'UTC: ' + datetime.now(timezone.utc).isoformat(), '',
              'Commit: ' + checked(repo, 'git', 'rev-parse', 'HEAD').strip(), '',
@@ -284,13 +417,33 @@ def main():
 
     try:
         cli, gui = binaries()
-        if args.pid is not None:
+        if args.release_review:
+            for label, fn in [('Residual dependency paths', lambda: residual_paths(repo)),
+                              ('Native ELF dependencies', lambda: native_links(repo, (cli, gui)))]:
+                try:
+                    record(label, 'PENDING', fn())
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
+                    record(label, 'PENDING', str(error))
+            try:
+                status, detail = redistribution_evidence(repo)
+                record('Redistribution notice candidates', status, detail)
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
+                record('Redistribution notice candidates', 'PENDING', str(error))
+        elif args.pid is not None:
             def attach():
                 start = observe(args.pid)[1]
                 executable = Path(f'/proc/{args.pid}/exe')
-                if not any(os.path.samefile(executable, binary) for binary in (cli, gui)):
-                    raise ValueError('PID is not one of the current release executables')
-                return json.dumps(measure(args.pid, args.duration, expected_start=start), indent=2)
+                allowed = (gui,) if args.kind == 'gui' else (cli,) if args.kind == 'tui' else (cli, gui)
+                if not any(os.path.samefile(executable, binary) for binary in allowed):
+                    raise ValueError('PID is not a matching current release executable')
+                if args.kind == 'tui':
+                    argv = (Path('/proc') / str(args.pid) / 'cmdline').read_bytes().split(b'\0')
+                    if b'tui' not in argv[1:]:
+                        raise ValueError('selected CLI is not running the tui command')
+                result = measure(args.pid, args.duration, expected_start=start)
+                if observe(args.pid)[1] != start or not any(os.path.samefile(executable, binary) for binary in allowed):
+                    raise ValueError('process identity or executable changed')
+                return json.dumps(result, indent=2)
             check('Attached process (no termination)', attach)
         else:
             check('Native summary export privacy and consistency', lambda: verify_exports(repo, cli))
@@ -331,7 +484,7 @@ def main():
     print(f'Saved Markdown: {path}', flush=True)
     if failed:
         return 1
-    if args.audit and '## RustSec advisory review — PASS' not in lines:
+    if args.release_review or (args.audit and '## RustSec advisory review — PASS' not in lines):
         return 2
     return 0
 

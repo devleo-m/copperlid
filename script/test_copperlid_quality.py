@@ -116,5 +116,72 @@ class QualityTests(unittest.TestCase):
                     q.report_path(repo, 'quality')
 
 
+    def test_release_duration_bounds(self):
+        self.assertTrue(q.duration_valid(45, False))
+        self.assertFalse(q.duration_valid(46, False))
+        self.assertTrue(q.duration_valid(120, True))
+        self.assertTrue(q.duration_valid(1800, True))
+        self.assertFalse(q.duration_valid(1801, True))
+        self.assertFalse(q.duration_valid(4, True))
+
+    def test_linux_tree_selects_versions_and_deduplicates(self):
+        packages = [dict(name='a', version='1.0.0', source='registry'),
+                    dict(name='a', version='2.0.0', source='registry'),
+                    dict(name='b', version='1.0.0', source='registry')]
+        tree = 'a v1.0.0\n[build-dependencies]\na v1.0.0 (*)\na v2.0.0\n'
+        self.assertEqual(q.linux_packages(tree, packages), packages[:2])
+        with self.assertRaises(ValueError):
+            q.linux_packages('a v3.0.0', packages)
+        with self.assertRaises(ValueError):
+            q.linux_packages('a v1.0.0', [*packages, packages[0]])
+
+    def test_notice_candidates_include_nested_fonts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'fonts').mkdir()
+            (root / 'LICENSE-MIT').write_text('fixture')
+            (root / 'fonts' / 'OFL.txt').write_text('fixture font')
+            (root / 'fonts' / 'font.ttf').write_bytes(b'not a notice')
+            (root / 'custom.txt').write_text('declared fixture')
+            package = dict(name='fixture', manifest_path=str(root / 'Cargo.toml'), license_file='custom.txt')
+            actual, paths = q.license_candidates(package)
+            self.assertEqual(actual, root.resolve())
+            self.assertEqual({str(p.relative_to(root)) for p in paths}, {'LICENSE-MIT', 'fonts/OFL.txt', 'custom.txt'})
+
+    def test_notice_rejects_external_symlink_and_declared_escape(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / 'package'
+            root.mkdir()
+            outside = root.parent / 'private.txt'
+            outside.write_text('not for report')
+            package = dict(name='fixture', manifest_path=str(root / 'Cargo.toml'), license_file='../private.txt')
+            with self.assertRaises(ValueError):
+                q.license_candidates(package)
+            package['license_file'] = None
+            (root / 'LICENSE').symlink_to(outside)
+            with self.assertRaises(ValueError):
+                q.license_candidates(package)
+
+    def test_redistribution_collection_is_not_approval(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'LICENSE').write_text('fixture license')
+            metadata = {'packages': [dict(name='fixture', version='1.0.0', source='registry',
+                                          manifest_path=str(root / 'Cargo.toml'), license='MIT')]}
+            with patch.object(q, 'checked', side_effect=['fixture v1.0.0\n', json.dumps(metadata)]):
+                status, detail = q.redistribution_evidence(root)
+            self.assertEqual(status, 'PENDING')
+            self.assertIn('fixture license', detail)
+            self.assertIn('SHA256', detail)
+            self.assertIn('No redistribution approval', detail)
+
+    def test_residual_empty_tree_is_not_lockfile_removal(self):
+        result = subprocess.CompletedProcess([], 0, '', 'warning: nothing to print')
+        with patch.object(q, 'command', return_value=result):
+            detail = q.residual_paths(Path('.'))
+        self.assertIn('not proof of absence from the lockfile', detail)
+        self.assertIn('RUSTSEC-2024-0436', detail)
+
+
 if __name__ == '__main__':
     unittest.main()

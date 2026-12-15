@@ -58,3 +58,12 @@ BM-009-C: [PR #14](https://github.com/devleo-m/copperlid/pull/14), [PR CI](https
 - [ ] Resolve and validate the Rustix/Ratatui update candidate, including the actual patched `lru` lockfile resolution.
 - [ ] Review a fresh RustSec report, Linux dependency paths and remaining unmaintained-package warnings without suppressing advisories.
 - [ ] Retest interactive TUI behavior. BM-012-R2 remains responsible for performance and redistribution evidence; BM-013 remains blocked by unresolved release risks.
+
+### BM-012-R2 — Release readiness evidence
+
+BM-012-R1 was merged in PR #16 after the local 102 Rust tests, 12 Python tests and 35 automated checks passed. The maintainer's fresh audit reported zero vulnerability entries, zero unsoundness warnings and two maintenance warnings. The lockfile contains 379 packages across targets; the Linux-filtered metadata reported 257 (not a runtime-only count). Local CLI baseline: 2.583% of one logical CPU and 3.512 MiB median RSS over 12 seconds. These are observations, not a sustained benchmark.
+
+- [ ] Verify post-merge CI and repeat fresh RustSec audit without suppressions; review `paste` and `ttf-parser` selected Linux reverse trees and document a release risk decision.
+- [ ] Collect 45-second finite CLI baseline and 120-second live GUI/TUI samples, including idle and interaction. Review RSS change, CPU and exit behavior; repeat longer runs as needed. No leak-freedom claim.
+- [ ] Collect actual candidate license/notice texts, review embedded font licenses and direct/native runtime libraries. Decide applicable redistribution notices and include them in BM-013 before publishing binaries.
+- [ ] Review read-only native collection, privilege behavior and explicit export paths. Record evidence and any residual limitations. Resolve release blockers before publishing. BM-012-R2 tooling is a candidate until tested locally; BM-013 and BM-014 remain next. No Windows implementation or redesign in scope.

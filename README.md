@@ -236,3 +236,11 @@ The tool uses the already built release binaries from Cargo's configured target 
 ### BM-012-R1 dependency review
 
 Targeted dependency remediation candidate: `rustix` 1.1.6 and Ratatui 0.30.2, retaining the compatible Crossterm backend. See [the architecture review](docs/ARCHITECTURE.md#dependency-security-review-bm-012-r1) for advisory IDs, residual risks and acceptance criteria. Re-run the normal quality gate and the explicit RustSec scan before release; remaining warnings are not a clean audit.
+
+## Release readiness (BM-012-R2)
+
+Linux x86-64 remains the only V1 target. The BM-012-R1 maintainer report recorded 102 Rust tests, 12 Python tests, 35 successful automated checks, Rustix 1.1.6, Ratatui 0.30.2 and LRU 0.18.5. Its RustSec scan reported no vulnerability entries or unsoundness warnings, but retained two unmaintained advisories. This is not a security certification.
+
+For local release review, run the normal validation first, then `python3 -B script/copperlid_quality.py --audit --duration 45`. The CLI finite baseline supports 5–45 seconds. Open the release GUI or TUI in another terminal and measure its exact PID using `python3 -B script/copperlid_quality.py --pid PID --kind gui --duration 120` (use `--kind tui` for the TUI). Replace PID with the selected process ID. Leave it running until measurement completes; exercise navigation and interactions, then close normally. Attached mode supports 5–1800 seconds, never terminates the target, and writes a separate report for each labeled interface. Repeat a longer session if growth or performance needs investigation.
+
+Run `python3 -B script/copperlid_quality.py --release-review` to capture Linux build/runtime dependency paths, candidate notice texts and their hashes, and direct ELF NEEDED entries if readelf is available. The command intentionally returns 2 for pending review; it is not a failed build or release approval. All reports are private, local and ignored by Git; review before sharing. The inventory is not a complete binary SBOM or a substitute for applicable license/notice review. No redistribution package is generated yet. No new Rust runtime dependencies, automatic remediation or upload are introduced.
