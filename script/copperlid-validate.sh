@@ -107,7 +107,7 @@ validate() {
     run 'Format check' cargo fmt --all -- --check
     run 'Clippy' cargo clippy --workspace --all-targets --locked -- -D warnings
     run 'Workspace tests' cargo test --workspace --locked
-    run 'BM-012 Python tooling tests' python3 -B -m unittest discover -s script -p test_copperlid_quality.py
+    run 'Python quality and release tooling tests' python3 -B -m unittest discover -s script -p 'test_copperlid_*.py'
     if run 'Release build' cargo build --workspace --release --locked; then build_ok=1; fi
     run 'Git diff check' git --no-pager diff --check
     run 'Staged diff check' git --no-pager diff --cached --check
