@@ -131,6 +131,7 @@ struct View {
     frame: Option<Arc<Frame>>,
     history: Vec<HistoryPoint>,
     query: String,
+    show_all_interfaces: bool,
     sort: Sort,
     process_page: usize,
     tree_page: usize,
@@ -156,6 +157,7 @@ impl Default for View {
             frame: None,
             history: Vec::new(),
             query: String::new(),
+            show_all_interfaces: false,
             sort: Sort::Cpu,
             process_page: 0,
             tree_page: 0,
@@ -327,9 +329,9 @@ impl Volumes {
             }
             let Some(volumes) = &self.result else {
                 ui.weak(tr(
-                    "Refresh to query volumes outside the render thread.",
-                    "Atualize para consultar volumes fora da thread visual.",
-                    "Actualice para consultar volúmenes fuera del hilo visual.",
+                    "Waiting for volume information.",
+                    "Aguardando informações dos volumes.",
+                    "Esperando información de los volúmenes.",
                 ));
                 return;
             };
@@ -343,22 +345,35 @@ impl Volumes {
                 ui.label(RichText::new(safe_text(Some(&v.mount_point))).strong());
                 ui.weak(safe_text(Some(&v.filesystem)));
                 if let Some(cap) = v.capacity {
-                    ui.label(lf!(
-                        "{} used / {} total",
-                        "{} usados / {} total",
-                        "{} usados / {} total",
-                        bytes(Some(cap.used_bytes)),
-                        bytes(Some(cap.total_bytes))
-                    ));
-                    ui.label(lf!(
-                        "{} available  |  {} free  |  {} utilization",
-                        "{} disponíveis  |  {} livres  |  {} utilização",
-                        "{} disponibles  |  {} libres  |  {} utilización",
-                        bytes(Some(cap.available_bytes)),
-                        bytes(Some(cap.free_bytes)),
-                        percent(cap.utilization())
-                    ));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(percent(cap.utilization()))
+                                .size(26.0)
+                                .strong(),
+                        );
+                        ui.label(lf!(
+                            "{} used of {} total",
+                            "{} usados de {} no total",
+                            "{} usados de {} en total",
+                            bytes(Some(cap.used_bytes)),
+                            bytes(Some(cap.total_bytes))
+                        ));
+                    });
                     gauge(ui, cap.utilization());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(lf!(
+                            "Available: {}",
+                            "Disponível: {}",
+                            "Disponible: {}",
+                            bytes(Some(cap.available_bytes))
+                        ));
+                        ui.weak(lf!(
+                            "Free incl. reserved: {}",
+                            "Livre incl. reservas: {}",
+                            "Libre incl. reservas: {}",
+                            bytes(Some(cap.free_bytes))
+                        ));
+                    });
                 } else {
                     ui.label(tr(
                         "Capacity unavailable",
@@ -433,6 +448,15 @@ impl Desktop {
             self.view.worker_error = Some(error.kind().to_string());
         }
         self.volumes.poll();
+        // Query once automatically on the storage page; subsequent refresh is explicit.
+        // Keep native collection out of draw() and headless rendering tests.
+        if self.view.page == Page::Storage
+            && self.volumes.result.is_none()
+            && self.volumes.worker.is_none()
+            && self.volumes.error.is_none()
+        {
+            self.volumes.refresh();
+        }
     }
 }
 
@@ -480,36 +504,26 @@ fn draw_localized(ctx: &egui::Context, view: &mut View, volumes: &mut Volumes) {
                 .id_salt("navigation-scroll")
                 .show(ui, |ui| {
                     ui.add_space(10.0);
-                    if let Some(brand) = &view.brand {
-                        brand.show(ui, view.collapsed, view.dark);
+                    if view.collapsed {
+                        ui.vertical_centered(|ui| {
+                            if let Some(brand) = &view.brand {
+                                brand.show(ui, true, view.dark);
+                            }
+                            if widgets::sidebar_toggle(ui, true) {
+                                view.collapsed = false;
+                            }
+                        });
+                    } else {
+                        ui.horizontal(|ui| {
+                            if let Some(brand) = &view.brand {
+                                brand.show(ui, false, view.dark);
+                            }
+                            if widgets::sidebar_toggle(ui, false) {
+                                view.collapsed = true;
+                            }
+                        });
                     }
-                    if !view.collapsed {
-                        ui.weak(tr(
-                            "Understand your machine.",
-                            "Entenda sua máquina.",
-                            "Comprende tu equipo.",
-                        ));
-                    }
-                    if ui
-                        .button(if view.collapsed {
-                            ">>"
-                        } else {
-                            tr(
-                                "<<  Collapse menu",
-                                "<<  Recolher menu",
-                                "<<  Contraer menú",
-                            )
-                        })
-                        .on_hover_text(tr(
-                            "Toggle navigation width",
-                            "Alternar largura do menu",
-                            "Cambiar ancho del menú",
-                        ))
-                        .clicked()
-                    {
-                        view.collapsed = !view.collapsed;
-                    }
-                    ui.add_space(12.0);
+                    ui.add_space(16.0);
                     if !view.collapsed {
                         ui.weak(tr("MONITOR", "MONITORAMENTO", "MONITORIZACIÓN"));
                     }
@@ -577,21 +591,22 @@ fn draw_localized(ctx: &egui::Context, view: &mut View, volumes: &mut Volumes) {
     egui::CentralPanel::default().frame(egui::Frame::new().fill(ctx.style().visuals.panel_fill).inner_margin(egui::Margin::same(20))).show(ctx, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(view.page.name()).size(29.0).strong());
+            if !matches!(view.page, Page::Guide | Page::Settings) {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button(if view.paused { tr("Resume", "Retomar", "Reanudar") } else { tr("Pause display", "Pausar exibição", "Pausar vista") }).clicked() { view.paused = !view.paused; }
                 let color = if view.worker_error.is_some() || view.finished { if view.dark { egui::Color32::from_rgb(244, 160, 151) } else { egui::Color32::from_rgb(150, 41, 38) } } else if view.paused || view.frame.as_ref().is_none_or(|f| f.current.at.elapsed() > Duration::from_secs(3)) { widgets::swap_color(ui) } else { widgets::accent(ui) };
                 ui.label(RichText::new(view.status()).color(color).strong());
             });
+            }
         });
         ui.weak(view.page.subtitle());
-        if view.page != Page::Settings && view.page != Page::Guide {
+        if view.page == Page::Overview {
             ui.horizontal_wrapped(|ui| {
                 if ui.add_enabled(view.frame.is_some(), egui::Button::new(tr("Export report", "Exportar relatório", "Exportar informe")).selected(view.export_open)).clicked() { view.export_open = !view.export_open; }
-                ui.weak(tr("Summary · CSV / JSON", "Resumo · CSV / JSON", "Resumen · CSV / JSON"));
             });
         }
         if let Some(error) = &view.worker_error { ui.label(lf!("Worker error: {}", "Erro da thread: {}", "Error del hilo: {}", error)); }
-        if view.paused { ui.label(tr("Display frozen; sampling continues. Volume refresh remains independent.", "Exibição congelada; a coleta continua. Volumes são atualizados separadamente.", "Vista congelada; la recopilación continúa. Los volúmenes se actualizan aparte.")); }
+        if view.paused && !matches!(view.page, Page::Guide | Page::Settings) { ui.label(tr("Display frozen; sampling continues. Volume refresh remains independent.", "Exibição congelada; a coleta continua. Volumes são atualizados separadamente.", "Vista congelada; la recopilación continúa. Los volúmenes se actualizan aparte.")); }
         ui.add_space(10.0);
         let frame = view.frame.clone();
         egui::ScrollArea::vertical().id_salt(view.page as u8).auto_shrink([false, false]).show(ui, |ui| {
@@ -600,27 +615,28 @@ fn draw_localized(ctx: &egui::Context, view: &mut View, volumes: &mut Volumes) {
                 return;
             }
             if view.page == Page::Guide {
-                panel(ui, |ui| { ui.label(crate::localize::language().guide()); });
+                guide(ui);
                 return;
             }
             if let Some(frame) = frame.as_deref() {
-                if view.export_open { export_panel(ui, frame, view); }
+                if view.page == Page::Overview && view.export_open { export_panel(ui, frame, view); }
                 if let Some(error) = frame.current.metrics_error { ui.label(lf!("Metrics source: {:?}", "Fonte de métricas: {:?}", "Fuente de métricas: {:?}", error)); }
                 if let Some(error) = frame.current.processes_error { ui.label(lf!("Process source: {:?}", "Fonte de processos: {:?}", "Fuente de procesos: {:?}", error)); }
                 match view.page {
                     Page::Overview => overview(ui, frame, &view.history),
                     Page::Cpu => cpu(ui, frame, &view.history),
                     Page::Memory => memory(ui, frame, &view.history),
-                    Page::Storage => storage(ui, frame),
-                    Page::Network => network(ui, frame),
+                    Page::Storage => { volumes.show(ui); storage(ui, frame); },
+                    Page::Network => network(ui, frame, &mut view.show_all_interfaces),
                     Page::Processes => processes(ui, frame, view),
                     Page::Tree => tree(ui, frame, view),
                     Page::Guide | Page::Settings => {},
                 }
             } else { panel(ui, |ui| { ui.heading(tr("Waiting for a measurement", "Aguardando medição", "Esperando medición")); ui.label(tr("The first interval needs two observations. No values are fabricated.", "O primeiro intervalo requer duas observações. Nenhum valor é inventado.", "El primer intervalo requiere dos observaciones. No se inventan valores.")); }); }
-            if view.page == Page::Storage { volumes.show(ui); }
+            if frame.is_none() && view.page == Page::Storage { volumes.show(ui); }
         });
     });
+    widgets::help_window(ctx);
 }
 
 fn summary_text(frame: &Frame, format: Format) -> io::Result<String> {
@@ -631,46 +647,108 @@ fn summary_text(frame: &Frame, format: Format) -> io::Result<String> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid summary UTF-8"))
 }
 
+fn guide(ui: &mut Ui) {
+    // Keep the reviewed CLI text, but present it as topics rather than a terminal dump.
+    let guide = crate::localize::language().guide();
+    ui.label(tr(
+        "Choose a topic to learn what each measurement means.",
+        "Escolha um assunto para entender cada medição.",
+        "Elige un tema para comprender cada medición.",
+    ));
+    for (index, section) in guide.split("\n\n").enumerate() {
+        if index < 2 {
+            continue;
+        }
+        if index == 2 {
+            for line in section.lines() {
+                if let Some((heading, body)) = line.split_once(" — ") {
+                    panel(ui, |ui| {
+                        egui::CollapsingHeader::new(
+                            RichText::new(heading.trim()).size(17.0).strong(),
+                        )
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            ui.label(body);
+                        });
+                    });
+                } else if !line.trim().is_empty() {
+                    ui.label(line);
+                }
+            }
+        } else {
+            panel(ui, |ui| {
+                let mut lines = section.lines();
+                if let Some(heading) = lines.next() {
+                    ui.heading(heading);
+                }
+                for line in lines.filter(|line| !line.trim().is_empty()) {
+                    if let Some((command, body)) = line
+                        .split_once(" — ")
+                        .filter(|(command, _)| command.starts_with("copperlid "))
+                    {
+                        ui.label(RichText::new(command.trim()).monospace().strong());
+                        ui.label(body);
+                        ui.add_space(4.0);
+                    } else {
+                        ui.label(line);
+                    }
+                }
+            });
+        }
+    }
+}
+
 fn settings(ui: &mut Ui, ctx: &egui::Context, view: &mut View) {
     panel(ui, |ui| {
         ui.heading(tr("Appearance", "Aparência", "Apariencia"));
-        if ui
-            .button(if view.dark {
-                tr("Light theme", "Tema claro", "Tema claro")
-            } else {
-                tr("Dark theme", "Tema escuro", "Tema oscuro")
-            })
-            .clicked()
-        {
-            view.dark = !view.dark;
+        ui.label(tr("Color theme", "Tema de cores", "Tema de color"));
+        let old = view.dark;
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut view.dark, false, tr("Light", "Claro", "Claro"));
+            ui.selectable_value(&mut view.dark, true, tr("Dark", "Escuro", "Oscuro"));
+        });
+        if old != view.dark {
             widgets::apply_theme(ctx, view.dark);
         }
-        ui.checkbox(
-            &mut view.collapsed,
-            tr("Compact navigation", "Menu compacto", "Menú compacto"),
-        );
         ui.separator();
+        ui.label(tr("Sidebar", "Menu lateral", "Barra lateral"));
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(
+                &mut view.collapsed,
+                false,
+                tr("Expanded", "Expandido", "Expandido"),
+            );
+            ui.selectable_value(
+                &mut view.collapsed,
+                true,
+                tr("Compact", "Compacto", "Compacto"),
+            );
+        });
+    });
+    panel(ui, |ui| {
         ui.heading(tr("Language", "Idioma", "Idioma"));
-        egui::ComboBox::from_id_salt("desktop-language")
-            .selected_text(match view.language {
-                Language::English => "English",
-                Language::Portuguese => "Português (Brasil)",
-                Language::Spanish => "Español",
-            })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut view.language, Language::English, "English");
-                ui.selectable_value(
-                    &mut view.language,
-                    Language::Portuguese,
-                    "Português (Brasil)",
-                );
-                ui.selectable_value(&mut view.language, Language::Spanish, "Español");
-            });
-        ui.weak(tr(
-            "Preferences last for this session only.",
-            "Preferências válidas apenas nesta sessão.",
-            "Preferencias válidas solo durante esta sesión.",
+        ui.label(tr(
+            "Changes the interface and the educational guide.",
+            "Altera a interface e o guia educacional.",
+            "Cambia la interfaz y la guía educativa.",
         ));
+        ui.radio_value(&mut view.language, Language::English, "English");
+        ui.radio_value(
+            &mut view.language,
+            Language::Portuguese,
+            "Português (Brasil)",
+        );
+        ui.radio_value(&mut view.language, Language::Spanish, "Español");
+    });
+    panel(ui, |ui| {
+        ui.heading(tr("About", "Sobre", "Acerca de"));
+        ui.label(lf!(
+            "Copperlid {} · pre-alpha",
+            "Copperlid {} · pré-alfa",
+            "Copperlid {} · prealfa",
+            env!("CARGO_PKG_VERSION")
+        ));
+        ui.label(tr("Preferences last for this session only. Monitoring is local, offline and read-only.", "Preferências válidas apenas nesta sessão. Monitoramento local, offline e somente leitura.", "Preferencias válidas solo durante esta sesión. Monitorización local, sin conexión y de solo lectura."));
     });
 }
 
@@ -961,19 +1039,23 @@ fn overview(ui: &mut Ui, frame: &Frame, history: &[HistoryPoint]) {
                 "5 maiores consumos de CPU; RSS é a memória residente.",
                 "5 mayores consumos de CPU; RSS es memoria residente.",
             ));
-            process_help(ui);
+            let width = ((ui.available_width() - 66.0) / 4.0).max(90.0);
             egui::ScrollArea::horizontal()
                 .id_salt("overview-processes")
                 .show(ui, |ui| {
                     egui::Grid::new("overview-process-grid")
                         .striped(true)
-                        .spacing([22.0, 8.0])
+                        .min_col_width(width)
+                        .spacing([14.0, 10.0])
                         .show(ui, |ui| {
-                            for heading in
-                                [tr("Process", "Processo", "Proceso"), "PID", "CPU", "RSS"]
-                            {
-                                ui.strong(heading);
-                            }
+                            ui.strong(tr("Process", "Processo", "Proceso"));
+                            widgets::column_help(ui, "PID", widgets::pid_help());
+                            widgets::column_help(ui, "CPU", widgets::process_cpu_help());
+                            widgets::column_help(
+                                ui,
+                                tr("Memory (RSS)", "Memória (RSS)", "Memoria (RSS)"),
+                                widgets::rss_help(),
+                            );
                             ui.end_row();
                             for (p, cpu) in process_view::rows(old, current, Sort::Cpu, None)
                                 .into_iter()
@@ -1035,58 +1117,82 @@ fn cpu(ui: &mut Ui, frame: &Frame, history: &[HistoryPoint]) {
             ui.label(tr("Unavailable", "Indisponível", "No disponible"));
             return;
         };
-        for id in current.logical.keys() {
-            let usage = if frame.elapsed.is_zero() {
-                None
-            } else {
-                frame
-                    .previous
-                    .metrics
-                    .cpu
-                    .as_ref()
-                    .and_then(|old| current.logical_utilization_since(old, *id))
-            };
-            ui.horizontal(|ui| {
-                ui.label(format!("CPU {id}"));
-                ui.label(percent(usage));
+        let columns = if ui.available_width() >= 760.0 {
+            4
+        } else if ui.available_width() >= 360.0 {
+            2
+        } else {
+            1
+        };
+        let ids: Vec<_> = current.logical.keys().copied().collect();
+        for row in ids.chunks(columns) {
+            ui.columns(columns, |cells| {
+                for (cell, id) in cells.iter_mut().zip(row) {
+                    let usage = if frame.elapsed.is_zero() {
+                        None
+                    } else {
+                        frame
+                            .previous
+                            .metrics
+                            .cpu
+                            .as_ref()
+                            .and_then(|old| current.logical_utilization_since(old, *id))
+                    };
+                    cell.label(format!("CPU {id}"));
+                    cell.label(RichText::new(percent(usage)).size(20.0).strong());
+                    gauge(cell, usage);
+                }
             });
-            gauge(ui, usage);
+            ui.add_space(5.0);
         }
     });
 }
 
 fn memory(ui: &mut Ui, frame: &Frame, history: &[HistoryPoint]) {
     let m = frame.current.metrics.memory.unwrap_or_default();
-    memory_card(
-        ui,
-        tr("Physical memory", "Memória física", "Memoria física"),
-        m.total_bytes,
-        m.available_bytes,
-        widgets::ram_help(),
-    );
-    let color = widgets::ram_color(ui);
-    chart(
-        ui,
-        tr("RAM history", "Histórico de RAM", "Historial de RAM"),
-        history,
-        |p| p.ram_percent,
-        color,
-    );
-    memory_card(
-        ui,
-        "Swap",
-        m.swap_total_bytes,
-        m.swap_free_bytes,
-        widgets::swap_help(),
-    );
-    let color = widgets::swap_color(ui);
-    chart(
-        ui,
-        tr("Swap history", "Histórico de swap", "Historial de swap"),
-        history,
-        |p| p.swap_percent,
-        color,
-    );
+    let ram = widgets::ram_color(ui);
+    let swap = widgets::swap_color(ui);
+    let ram_panel = |ui: &mut Ui| {
+        memory_card(
+            ui,
+            tr("Physical memory", "Memória física", "Memoria física"),
+            m.total_bytes,
+            m.available_bytes,
+            widgets::ram_help(),
+        );
+        chart(
+            ui,
+            tr("RAM history", "Histórico de RAM", "Historial de RAM"),
+            history,
+            |p| p.ram_percent,
+            ram,
+        );
+    };
+    let swap_panel = |ui: &mut Ui| {
+        memory_card(
+            ui,
+            "Swap",
+            m.swap_total_bytes,
+            m.swap_free_bytes,
+            widgets::swap_help(),
+        );
+        chart(
+            ui,
+            tr("Swap history", "Histórico de swap", "Historial de swap"),
+            history,
+            |p| p.swap_percent,
+            swap,
+        );
+    };
+    if ui.available_width() >= 780.0 {
+        ui.columns(2, |cols| {
+            ram_panel(&mut cols[0]);
+            swap_panel(&mut cols[1]);
+        });
+    } else {
+        ram_panel(ui);
+        swap_panel(ui);
+    }
 }
 
 fn storage(ui: &mut Ui, frame: &Frame) {
@@ -1120,49 +1226,68 @@ fn storage(ui: &mut Ui, frame: &Frame) {
                 "Ningún dispositivo coincide",
             ));
         }
-        for (name, counters) in disks {
-            let rates = frame
-                .previous
-                .metrics
-                .disks
-                .as_ref()
-                .and_then(|old| old.get(name))
-                .and_then(|old| counters.rates_since(*old, frame.elapsed));
-            ui.separator();
-            ui.label(RichText::new(safe_text(Some(name))).strong());
-            ui.columns(2, |cols| {
-                cols[0].weak(tr("Read", "Leitura", "Lectura"));
-                cols[0].label(rate(rates.map(|r| r.read_bytes_per_sec)));
-                cols[0].weak(rates.map_or_else(
-                    || {
-                        tr(
-                            "IOPS unavailable",
-                            "IOPS indisponíveis",
-                            "IOPS no disponibles",
-                        )
-                        .into()
-                    },
-                    |r| format!("{:.2} IOPS", r.read_ops_per_sec),
-                ));
-                cols[1].weak(tr("Write", "Escrita", "Escritura"));
-                cols[1].label(rate(rates.map(|r| r.write_bytes_per_sec)));
-                cols[1].weak(rates.map_or_else(
-                    || {
-                        tr(
-                            "IOPS unavailable",
-                            "IOPS indisponíveis",
-                            "IOPS no disponibles",
-                        )
-                        .into()
-                    },
-                    |r| format!("{:.2} IOPS", r.write_ops_per_sec),
-                ));
+        let width = ((ui.available_width() - 40.0) / 3.0).max(125.0);
+        egui::ScrollArea::horizontal()
+            .id_salt("disk-activity-table")
+            .show(ui, |ui| {
+                egui::Grid::new("disk-activity")
+                    .striped(true)
+                    .min_col_width(width)
+                    .spacing([12.0, 10.0])
+                    .show(ui, |ui| {
+                        ui.strong(tr("Device", "Dispositivo", "Dispositivo"));
+                        ui.strong(tr("Read", "Leitura", "Lectura"));
+                        ui.strong(tr("Write", "Escrita", "Escritura"));
+                        ui.end_row();
+                        for (name, counters) in disks {
+                            let rates = frame
+                                .previous
+                                .metrics
+                                .disks
+                                .as_ref()
+                                .and_then(|old| old.get(name))
+                                .and_then(|old| counters.rates_since(*old, frame.elapsed));
+                            ui.label(RichText::new(safe_text(Some(name))).strong());
+                            ui.vertical(|ui| {
+                                ui.label(rate(rates.map(|r| r.read_bytes_per_sec)));
+                                ui.weak(rates.map_or_else(
+                                    || {
+                                        tr(
+                                            "IOPS unavailable",
+                                            "IOPS indisponíveis",
+                                            "IOPS no disponibles",
+                                        )
+                                        .into()
+                                    },
+                                    |r| format!("{:.2} IOPS", r.read_ops_per_sec),
+                                ));
+                            });
+                            ui.vertical(|ui| {
+                                ui.label(rate(rates.map(|r| r.write_bytes_per_sec)));
+                                ui.weak(rates.map_or_else(
+                                    || {
+                                        tr(
+                                            "IOPS unavailable",
+                                            "IOPS indisponíveis",
+                                            "IOPS no disponibles",
+                                        )
+                                        .into()
+                                    },
+                                    |r| format!("{:.2} IOPS", r.write_ops_per_sec),
+                                ));
+                            });
+                            ui.end_row();
+                        }
+                    });
             });
-        }
     });
 }
 
-fn network(ui: &mut Ui, frame: &Frame) {
+fn interface_visible(state: Option<&str>, show_all: bool) -> bool {
+    show_all || state == Some("up")
+}
+
+fn network(ui: &mut Ui, frame: &Frame, show_all: &mut bool) {
     panel(ui, |ui| {
         widgets::heading_help(
             ui,
@@ -1172,66 +1297,112 @@ fn network(ui: &mut Ui, frame: &Frame) {
                 "Interfaces de red",
             ),
             tr(
-                "Receive (RX) and transmit (TX) rates count bytes per second, including local and virtual traffic. Cumulative counts are not speeds.",
-                "Recepção (RX) e transmissão (TX) contam bytes por segundo, inclusive tráfego local e virtual. Contadores acumulados não são velocidades.",
-                "Recepción (RX) y transmisión (TX) cuentan bytes por segundo, incluido tráfico local y virtual. Los acumulados no son velocidades.",
+                "Rates are measured bytes per second. Local and virtual links may overlap. Do not sum interface totals.",
+                "Taxas em bytes por segundo. Interfaces locais e virtuais podem se sobrepor. Não some os totais.",
+                "Tasas en bytes por segundo. Las interfaces locales y virtuales pueden superponerse. No sumes los totales.",
             ),
         );
-        ui.weak(tr(
-            "Counters include local traffic; interface totals must not be summed.",
-            "Contadores incluem tráfego local; não some os totais das interfaces.",
-            "Los contadores incluyen tráfico local; no sume los totales de interfaces.",
-        ));
         let Some(network) = &frame.current.metrics.network else {
             ui.label(tr("Unavailable", "Indisponível", "No disponible"));
             return;
         };
-        if network.is_empty() {
-            ui.label(tr(
-                "No matching interfaces",
-                "Nenhuma interface correspondente",
-                "Ninguna interfaz coincide",
+        let active = network
+            .values()
+            .filter(|v| v.state.as_deref() == Some("up"))
+            .count();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(lf!(
+                "{} up / {} detected",
+                "{} ativas / {} detectadas",
+                "{} activas / {} detectadas",
+                active,
+                network.len()
             ));
+            ui.checkbox(
+                show_all,
+                tr(
+                    "Show all interfaces",
+                    "Mostrar todas as interfaces",
+                    "Mostrar todas las interfaces",
+                ),
+            );
+        });
+        if active == 0 && !*show_all {
+            ui.label(tr("No interface reports an up state. Enable Show all to inspect other states.", "Nenhuma interface informa estado ativo. Ative Mostrar todas para consultar os demais estados.", "Ninguna interfaz indica estado activo. Activa Mostrar todas para consultar otros estados."));
         }
-        for (name, interface) in network {
-            let rates = frame
-                .previous
-                .metrics
-                .network
-                .as_ref()
-                .and_then(|old| old.get(name))
-                .and_then(|old| interface.rates_since(old, frame.elapsed));
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(safe_text(Some(name))).strong());
-                ui.weak(format!(
-                    "ifindex {} / {}",
-                    interface.ifindex,
-                    interface.state.as_deref().map_or_else(
-                        || tr("Unavailable", "Indisponível", "No disponible").to_owned(),
-                        |state| safe_text(Some(state))
-                    )
-                ));
+        let mut rows: Vec<_> = network
+            .iter()
+            .filter(|(_, v)| interface_visible(v.state.as_deref(), *show_all))
+            .collect();
+        rows.sort_by_key(|(_, v)| v.state.as_deref() != Some("up"));
+        let width = ((ui.available_width() - 60.0) / 4.0).max(115.0);
+        egui::ScrollArea::horizontal()
+            .id_salt("network-table")
+            .show(ui, |ui| {
+                egui::Grid::new("interfaces")
+                    .striped(true)
+                    .min_col_width(width)
+                    .spacing([14.0, 10.0])
+                    .show(ui, |ui| {
+                        ui.strong(tr("Interface", "Interface", "Interfaz"));
+                        ui.strong(tr("State", "Estado", "Estado"));
+                        widgets::column_help(
+                            ui,
+                            "RX",
+                            tr(
+                                "Received bytes per second; cumulative bytes below.",
+                                "Bytes recebidos por segundo; abaixo, bytes acumulados.",
+                                "Bytes recibidos por segundo; debajo, bytes acumulados.",
+                            ),
+                        );
+                        widgets::column_help(
+                            ui,
+                            "TX",
+                            tr(
+                                "Transmitted bytes per second; cumulative bytes below.",
+                                "Bytes transmitidos por segundo; abaixo, bytes acumulados.",
+                                "Bytes transmitidos por segundo; debajo, bytes acumulados.",
+                            ),
+                        );
+                        ui.end_row();
+                        for (name, interface) in rows {
+                            let rates = frame
+                                .previous
+                                .metrics
+                                .network
+                                .as_ref()
+                                .and_then(|old| old.get(name))
+                                .and_then(|old| interface.rates_since(old, frame.elapsed));
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(safe_text(Some(name))).strong());
+                                ui.weak(format!("#{}", interface.ifindex));
+                            });
+                            let state = match interface.state.as_deref() {
+                                Some("up") => tr("Up", "Ativa", "Activa").to_owned(),
+                                Some("down") => tr("Down", "Inativa", "Inactiva").to_owned(),
+                                Some(value) => safe_text(Some(value)),
+                                None => {
+                                    tr("Unavailable", "Indisponível", "No disponible").to_owned()
+                                }
+                            };
+                            let color = if interface.state.as_deref() == Some("up") {
+                                widgets::accent(ui)
+                            } else {
+                                ui.visuals().text_color()
+                            };
+                            ui.label(RichText::new(state).color(color));
+                            ui.vertical(|ui| {
+                                ui.label(rate(rates.map(|r| r.rx_bytes_per_sec)));
+                                ui.weak(bytes(Some(interface.rx_bytes)));
+                            });
+                            ui.vertical(|ui| {
+                                ui.label(rate(rates.map(|r| r.tx_bytes_per_sec)));
+                                ui.weak(bytes(Some(interface.tx_bytes)));
+                            });
+                            ui.end_row();
+                        }
+                    });
             });
-            ui.columns(2, |cols| {
-                cols[0].weak(tr("Receive", "Recepção", "Recepción"));
-                cols[0].label(rate(rates.map(|r| r.rx_bytes_per_sec)));
-                cols[0].weak(lf!(
-                    "{} cumulative",
-                    "{} acumulados",
-                    "{} acumulados",
-                    bytes(Some(interface.rx_bytes))
-                ));
-                cols[1].weak(tr("Transmit", "Transmissão", "Transmisión"));
-                cols[1].label(rate(rates.map(|r| r.tx_bytes_per_sec)));
-                cols[1].weak(lf!(
-                    "{} cumulative",
-                    "{} acumulados",
-                    "{} acumulados",
-                    bytes(Some(interface.tx_bytes))
-                ));
-            });
-        }
     });
 }
 
@@ -1292,17 +1463,6 @@ fn selected_process(
         .filter(|p| p.identity == identity)
 }
 
-fn process_help(ui: &mut Ui) {
-    ui.horizontal_wrapped(|ui| {
-        ui.strong("PID");
-        widgets::help(ui, widgets::pid_help());
-        ui.strong("CPU");
-        widgets::help(ui, widgets::process_cpu_help());
-        ui.strong("RSS");
-        widgets::help(ui, widgets::rss_help());
-    });
-}
-
 fn processes(ui: &mut Ui, frame: &Frame, view: &mut View) {
     let Some(current) = &frame.current.processes else {
         ui.label(tr(
@@ -1360,25 +1520,25 @@ fn processes(ui: &mut Ui, frame: &Frame, view: &mut View) {
             view.sort,
             Some(view.query.as_str()).filter(|s| !s.is_empty()),
         );
-        process_help(ui);
+        let width = ((ui.available_width() - 65.0) / 5.0).max(85.0);
         let range = pager(ui, rows.len(), &mut view.process_page);
         egui::ScrollArea::horizontal()
             .id_salt("process-table")
             .show(ui, |ui| {
                 egui::Grid::new("process-grid")
                     .striped(true)
-                    .min_col_width(50.0)
-                    .spacing([15.0, 6.0])
+                    .min_col_width(width)
+                    .spacing([13.0, 9.0])
                     .show(ui, |ui| {
-                        for heading in [
-                            "PID",
-                            tr("Name", "Nome", "Nombre"),
-                            tr("State", "Estado", "Estado"),
-                            "CPU",
-                            "RSS",
-                        ] {
-                            ui.strong(heading);
-                        }
+                        widgets::column_help(ui, "PID", widgets::pid_help());
+                        ui.strong(tr("Name", "Nome", "Nombre"));
+                        ui.strong(tr("State", "Estado", "Estado"));
+                        widgets::column_help(ui, "CPU", widgets::process_cpu_help());
+                        widgets::column_help(
+                            ui,
+                            tr("Memory (RSS)", "Memória (RSS)", "Memoria (RSS)"),
+                            widgets::rss_help(),
+                        );
                         ui.end_row();
                         for (p, cpu) in &rows[range] {
                             if ui
@@ -1614,6 +1774,33 @@ mod tests {
         };
         assert!(!volume_visible(&v, true, false));
         assert!(volume_visible(&v, false, true));
+    }
+
+    #[test]
+    fn network_filter_never_guesses_link_state() {
+        assert!(interface_visible(Some("up"), false));
+        for state in [Some("down"), Some("unknown"), None] {
+            assert!(!interface_visible(state, false));
+            assert!(interface_visible(state, true));
+        }
+    }
+
+    #[test]
+    fn educational_topics_are_present_in_all_locales() {
+        for language in [Language::English, Language::Portuguese, Language::Spanish] {
+            let text = language.guide();
+            let topics = text.split("\n\n").nth(2).unwrap();
+            assert_eq!(
+                topics.lines().filter(|line| line.contains(" — ")).count(),
+                7
+            );
+            assert!(
+                text.split("\n\n")
+                    .nth(3)
+                    .unwrap()
+                    .contains("copperlid export")
+            );
+        }
     }
 
     #[test]

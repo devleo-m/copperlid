@@ -42,7 +42,9 @@ impl Brand {
                 load("symbol-dark", [96, 96], SYMBOL_DARK),
             ],
             icons: ICONS
-                .chunks_exact(CELL)
+                .as_chunks::<CELL>()
+                .0
+                .iter()
                 .enumerate()
                 .map(|(i, data)| load(&format!("nav-icon-{i}"), [48, 48], data))
                 .collect(),
@@ -54,7 +56,7 @@ impl Brand {
         let (id, size) = if collapsed {
             (self.symbols[theme].id(), vec2(36.0, 36.0))
         } else {
-            let width = ui.available_width().clamp(1.0, 190.0);
+            let width = ui.available_width().clamp(1.0, 168.0);
             (self.logos[theme].id(), vec2(width, width * 160.0 / 540.0))
         };
         ui.image((id, size)).on_hover_text("Copperlid");
@@ -73,14 +75,21 @@ impl Brand {
         } else {
             ui.visuals().text_color()
         };
-        let image = egui::Image::new((self.icons[index].id(), vec2(18.0, 18.0))).tint(tint);
+        let image = egui::Image::new((self.icons[index].id(), vec2(20.0, 20.0))).tint(tint);
         let text = if collapsed { "" } else { name };
         let button = egui::Button::image_and_text(image, egui::RichText::new(text).color(tint))
             .selected(selected)
-            .min_size(vec2(ui.available_width(), 36.0));
+            .min_size(vec2(ui.available_width(), 40.0));
         // Native button retains keyboard focus and click semantics. The visible label is
         // supplemented by a tooltip in compact mode.
-        ui.add(button).on_hover_text(name).clicked()
+        ui.scope(|ui| {
+            let inactive = &mut ui.visuals_mut().widgets.inactive;
+            inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+            inactive.bg_fill = egui::Color32::TRANSPARENT;
+            inactive.bg_stroke = egui::Stroke::NONE;
+            ui.add(button).on_hover_text(name).clicked()
+        })
+        .inner
     }
 }
 
