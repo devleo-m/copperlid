@@ -15,3 +15,123 @@ copperlid export json 3  — three summary JSON Lines records
 copperlid export csv 3   — one CSV header and three summary records
 copperlid monitor 3 --json — detailed local JSON Lines; includes local identifiers
 The summary excludes names, PIDs, UIDs, paths, interface identifiers and detailed rows. Even aggregate metrics can reveal workload patterns. Review exports before sharing. JSON null and empty CSV cells mean unavailable; zero is a real value. Redirect stdout to a file only when you want to save it. No automatic upload.
+
+LABORATORY — Evidence-driven investigations
+You are the SOC N1 analyst. A/B cases are training data (LAB-09 uses adapted historical evidence), not Copperlid alerts. Read A first, calculate and record hypotheses, confidence and missing evidence. Reveal B and revise your decision, then inspect the model resolution. Practice manually only on your own or authorized machine; no sudo, service changes or real evidence sharing. If a command is absent, record the limitation. From a built checkout replace copperlid with ./target/release/copperlid. GUI never runs commands. Suggested 20–40 min per case, depending on experience.
+
+LAB-01 — Inventory drift (01.01, 01.02, 12.01)
+Context: An inventory-change alert reaches the SOC after a migration. Determine whether it reflects authorized change or loss of visibility.
+A | 09:00 UTC | asset WS-17 | approved: 8 physical cores, 16 logical CPUs, 16 GiB RAM, 512 GB disk
+A | 09:04 UTC | observed: 8 logical CPUs, 8 GiB RAM, 256 GB disk | source: guest OS
+Investigation and deliverable: 1. Calculate percentage differences for logical CPUs, RAM and disk capacity. Distinguish physical topology from virtual allocation. 2. List three hypotheses: hardware change, VM/resource limits, wrong identity. 3. Use copperlid info, lscpu and free -b on your machine; record units, parallelism and source differences. Identify missing change and asset records.
+[EVIDENCE-B]
+B | 09:10 UTC | CMDB: WS-17 migrated to VM-17 at 08:45 | allocation: 8 vCPU, 8 GiB, 256 GB | change CHG-418 approved | physical host identity not collected
+Reassess: Reassess hypotheses using the time and CHG-418. What is still needed to associate the observation with the correct asset?
+[DEBRIEF]
+Model resolution: All three apparent decreases are 50%. VM allocation explains the discrepancy, not physical hardware removal. Classify as likely authorized change conditional on asset identity correlation. Record the missing physical identity and link CHG-418; do not modify the host.
+
+LAB-02 — CPU spike: mining or build? (01.02, 12.13, 13.08)
+Context: A CPU alert fires. The team suspects mining. Determine whether there is evidence of unauthorized execution or memory pressure.
+A | 16 logical CPUs; RAM 16 GiB | baseline: CPU 8–15%, available RAM 7–9 GiB, swap used 3 GiB
+A | 10:01 UTC | CPU 42%, PID 7201: 240% CPU / RSS 620 MiB, available RAM 7.8 GiB, swap used 3.2 GiB
+A | 10:02 UTC | CPU 40%, PID 7201: 224%, available RAM 7.6 GiB, swap used 3.2 GiB
+Investigation and deliverable: 1. Calculate PID 7201 share of total CPU capacity and remaining aggregate CPU at the first interval. 2. Compare with baseline; consider build, mining and bad collection. 3. Record two five-sample windows with copperlid sample 5 and vmstat 1 4, idle and ordinary application use; discard vmstat first since-boot line. Compare ranges rather than instantaneous values.
+[EVIDENCE-B]
+B | 10:03 UTC | vmstat interval: si=0, so=0 | job BUILD-19 approved 10:00–10:05
+B | 10:06 UTC | CPU 11%, PID 7201 absent, available RAM 8.1 GiB, swap used 3.2 GiB
+Reassess: Does current swap activity confirm pressure? Correlate the change window and return to baseline; what would link the process to the build?
+[DEBRIEF]
+Model resolution: 240/16=15% of capacity; about 27 percentage points remain if intervals align. Used swap alone does not prove current pressure; zero si/so and stable available RAM are contrary evidence for this window. BUILD-19 and recovery support legitimate work, but verify process identity and job log before closing. CPU alone cannot diagnose mining.
+
+LAB-03 — Disk pressure and degraded service (01.02, 01.03, 13.08)
+Context: The SOC receives heavy-write and availability alerts. Distinguish ordinary activity from a real operational incident.
+A | 12:00 UTC | /data total=100 GiB used=92 GiB available=3 GiB | nvme0n1 write_sectors=1000000 write_ops=4000
+A | 12:00:05 UTC | write_sectors=1102400 write_ops=4250 | sector=512 B
+Investigation and deliverable: 1. Compute MiB/s and IOPS over five seconds. 2. Compute utilization using user-available space and explain total, used and available. 3. Compare copperlid volumes, df -B1 -l and copperlid sample 3; identify overlapping mounts/devices. 4. Consider backup, runaway logs and unauthorized writes, with required evidence.
+[EVIDENCE-B]
+B | 12:01 UTC | scheduled backup writes archive | approved JOB-52 | /data available=2.7 GiB
+B | 12:02 UTC | service log: ENOSPC in application spool | backup completion not confirmed
+Reassess: Does backup authorization eliminate the incident? Set operational priority and an escalation owner.
+[DEBRIEF]
+Model resolution: 102400×512/5=10 MiB/s; 250/5=50 IOPS. Utilization=92/(92+3)=96.84%; 5 GiB unavailable are not automatically used data. JOB-52 may explain writing, but ENOSPC confirms availability impact. Escalate to operations/storage with times and capacity; request backup log and process attribution. Do not delete files.
+
+LAB-04 — Outbound traffic outside baseline (02.01, 03.10, 13.08)
+Context: A possible exfiltration alert arrives with counters from two interfaces. Initial evidence lacks process attribution.
+A | 14:00:00 UTC | eth0 TX=1000000000 B | br0 TX=200000000 B | baseline eth0 TX=0.1–0.5 MB/s
+A | 14:00:10 UTC | eth0 TX=1080000000 B | br0 TX=208000000 B | same ifindex, no reset
+Investigation and deliverable: 1. Compute TX MB/s for eth0 and br0 and the multiple of the upper baseline. 2. Explain how summing interfaces can double-count flows. 3. Compare copperlid sample 3 with ip -s link; record interface identity and interval. 4. Consider legitimate backup, unauthorized transfer and overlapping virtual traffic. Request flow, job and asset classification evidence.
+Controlled practice: run the first line in terminal A. It creates a new temporary directory, a fictional 8 MiB file and a loopback-only server. Continue only if your server started successfully; if the port is busy, skip the exercise. In terminal B record ip -s link before/after the second line and observe the GUI during transfer. Compare lo and physical-interface RX/TX. Stop only your server with Ctrl+C. Never serve personal files. Remove the temporary directory manually after inspecting it.
+dir=$(mktemp -d) && dd if=/dev/zero of="$dir/payload.bin" bs=1M count=8 status=none && python3 -m http.server 8765 --bind 127.0.0.1 --directory "$dir"
+curl --noproxy '*' --limit-rate 1M http://127.0.0.1:8765/payload.bin -o /dev/null
+[EVIDENCE-B]
+B | firewall flow (synthetic): 14:00:00–14:00:10 | destination 192.0.2.40:443 | outbound 79 MB
+B | approved backup BK-91 to that endpoint, 14:00–14:15 | job log: 80 MB sent | file classification not provided
+Reassess: Compare flow, volume and BK-91 window. Does port 443 guarantee destination or content authorization?
+[DEBRIEF]
+Model resolution: eth0=8 MB/s, br0=0.8 MB/s, 16× baseline ceiling. Do not sum as unique volume. Flow and job are consistent with authorized backup, not proof of content or absence of other transfers. Keep as likely expected activity until verifying job identity and classification. Copperlid does not see packet destination or content; do not block the interface.
+
+LAB-05 — Process identity and inconsistent tree (01.05, 03.07, 13.08)
+Context: An alert groups two spikes by PID and claims the parent changed. Validate that narrative.
+A | 15:01 UTC | PID=4100 PPID=900 UID=1000 comm=python3 start_ticks=880000 CPU=12%
+A | 15:02 UTC | PID=4100 PPID=1 UID=1000 comm=python3 start_ticks=886000 CPU=85%
+A | parent PID=900 absent at 15:02
+Investigation and deliverable: 1. Build a timeline keyed by PID+start_ticks; determine whether this is the same instance. 2. List comm, PPID and UID limitations. 3. Run sleep 120 in one terminal; observe copperlid processes pid sleep and ps -C sleep -o pid,ppid,user,stat,rss,comm in another. Let your process finish and compare; record absence without alleging attack. 4. Request start/exit events and executable identity.
+Additional practice: create a known tree using the command below in a separate terminal. Record the printed child PID and locate it in copperlid tree and ps -C sleep -o pid,ppid,user,stat,rss,comm. Record parent, child and observation time. Let it exit naturally. Distinguish observed tree from start/exit history.
+sh -c 'sleep 120 & echo child=$!; wait'
+[EVIDENCE-B]
+B | endpoint event (synthetic) | 15:01:40 process exit PID=4100 start_ticks=880000
+B | 15:01:55 process start PID=4100 start_ticks=886000 | executable identity and launch authorization not collected
+Reassess: Reassess with endpoint events. What do they prove, and what is still needed to classify the second execution?
+[DEBRIEF]
+Model resolution: Different instances: ticks 880000 and 886000. Do not compute CPU delta across identities or assign the new parent to the first instance. Events corroborate PID reuse. Second execution still lacks attribution; escalate if inconsistent with policy or other indicators. python3 name does not establish behavior. Do not terminate processes.
+
+LAB-06 — Telemetry failure disguised as recovery (14.19, 14.24, 13.11)
+Context: A dashboard turned green after coercing null to zero. Determine whether alert resolution is credible.
+A | seq=10 elapsed=1.0s cpu_percent=35 disk_count=1 metrics_error=false
+A | seq=11 elapsed=1.0s cpu_percent=null disk_count=0 metrics_error=true
+A | seq=13 elapsed=1.0s cpu_percent=5 disk_count=1 metrics_error=false
+A | dashboard paused at seq=10
+Investigation and deliverable: 1. Classify each record as valid, unavailable, missing or stale. 2. Explain why disk_count=0 with metrics_error=true does not prove zero disks. 3. Design a rule preserving unknown state, signaling gaps and separating delay from recovery. 4. Compare copperlid export json 3 with GUI pause/resume; do not induce collector failure.
+[EVIDENCE-B]
+B | collector log (synthetic): seq=11 read failure; seq=12 not delivered; seq=13 valid baseline from successful underlying observations | dashboard pause confirmed
+Reassess: Does the additional log establish what occurred during seq=12? Define a data-availability alert closure condition.
+[DEBRIEF]
+Model resolution: Seq10 valid at original time then stale; seq11 invalid for host-state conclusions; seq12 absent at consumer; seq13 valid with independent baseline confirmed, not a gap fill. Do not interpolate or claim full visibility. Request consecutive fresh samples per runbook; record lost visibility, not incident resolution.
+
+LAB-07 — Evidence integrity and chain of custody (14.17, 14.22, 14.24, 20.09)
+Context: You received a telemetry summary changed by another analyst. Decide what can be used and how to document the transformation.
+A | acquisition started 2026-01-15T12:00:00Z | export seq=1 since_start_seconds=1.0 | seq=2 since_start_seconds=2.0
+A | artifact E-17 | SHA256 at collection=H1 (symbolic) | analyst note local clock UTC-03:00
+Investigation and deliverable: 1. Estimate UTC and local observation times; explain collector start uncertainty. 2. In a new private directory save copperlid export json 3 > evidence.jsonl; record date -u +%FT%TZ before/after, version and sha256sum evidence.jsonl. 3. Make a separate copy for notes, never change the original; check hashes and record provenance and handler. 4. Identify fields required to correlate process and destination without publishing real data.
+[EVIDENCE-B]
+B | forwarded file hash=H2 (symbolic, H2≠H1) | reviewer reformatted JSON | original file retained privately with H1
+B | export excludes PIDs, names, destinations and absolute timestamps
+Reassess: Does a hash mismatch prove malicious tampering? How should original and derivative be preserved?
+[DEBRIEF]
+Model resolution: Approximate times 12:00:01Z and 12:00:02Z, 09:00:01 and 09:00:02 UTC-03; collection wall clock and monotonic time are not forensic synchronization. Different H2 proves different bytes, not intent. Preserve E-17/H1 and record H2 as derivative, reason, date, author and access. Minimized summary is neither anonymous nor a complete forensic acquisition.
+
+LAB-08 — Incident triage with competing evidence (13.07, 13.08, 13.11, 13.19, 14.24)
+Context: You are the SOC N1 on duty. An alert affects a critical workstation and requires a decision before handover.
+A | ticket INC-204 | critical workstation | 02:10 UTC CPU=76%, TX=8 MB/s (baseline ≤0.5 MB/s)
+A | 02:11 UTC | process PID=8721 PPID=611 comm=python3 UID=1000 start_ticks=943200
+A | 02:12 UTC | approved change register: no entry; ownership and destination unknown
+Investigation and deliverable: 1. Before evidence B, write a UTC timeline, facts versus hypotheses (maintenance, unregistered job, unauthorized execution), confidence and provisional priority. 2. Identify discriminating evidence: executable identity, flow, inventory and authorization. 3. Calculate TX deviation and potential impact without attributing traffic to PID by coincidence. 4. Draft a ticket with evidence, scope, next steps and owner.
+[EVIDENCE-B]
+B | 02:13 UTC | endpoint log (synthetic): PID/start match, executable outside approved inventory
+B | 02:14 UTC | flow log: destination 198.51.100.27:443, not on approved list | asset owner denies scheduled work
+B | no content inspection, credential evidence or confirmed compromise
+Reassess: Update classification and priority using evidence B. Explain why escalation is justified without claiming confirmed exfiltration.
+[DEBRIEF]
+Model resolution: 16× deviation. Executable outside inventory, unapproved destination and denied authorization jointly increase suspicion. Escalate high priority per critical-asset runbook; request process-flow correlation, executable/hash, authentication and data-access evidence. Preserve records and hand off to N2/IR. Do not claim confirmed malware or leak; containment only by authorized owner.
+
+LAB-09 — SCA: remediation and residual risk (12.02, 12.10, 12.12, 12.15)
+Context: Historical project case adapted for study. The dependency scanner reports warnings but zero vulnerability entries. Propose remediation and validation evidence.
+A | historical Copperlid BM-012 lockfile scan | lru 0.12.5: 2 unsoundness warnings | rustix 1.1.5: 1 unsoundness warning
+A | paste 1.0.15 and ttf-parser 0.25.1: unmaintained warnings | vulnerability entries=0
+Investigation and deliverable: 1. Classify known vulnerability, unsoundness and unmaintained warnings; explain why zero CVEs is insufficient. 2. Distinguish direct/transitive versions, all-target lockfile and Linux graph. In a project checkout inspect cargo tree --locked -i ttf-parser and Cargo.lock; change nothing. 3. Propose before/after tests and assign an owner and future review for residual risk.
+[EVIDENCE-B]
+B | BM-012-R1 historical local report: lru 0.18.5, rustix 1.1.6, Ratatui 0.30.2 | 102 Rust tests passed
+B | audit: vulnerability entries=0, unsoundness warnings=0, unmaintained=2 | selected Linux tree: paste empty, ttf-parser via GUI font chain
+Reassess: Compare resolutions and warnings after the change. Which risks were addressed, which remain and what release evidence is missing?
+[DEBRIEF]
+Model resolution: Three unsoundness warnings disappeared in the reported audit; passing tests support regression checks, not absence of vulnerabilities. Empty selected Linux paste tree is not global absence; ttf-parser remains in GUI path. Document maintenance risk, explicit decision and review on advisory or update. Require fresh audit, graph, tests and licenses; SCA is not Ubuntu scanning.

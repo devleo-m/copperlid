@@ -126,4 +126,46 @@ mod tests {
         assert_ne!(Language::English.guide(), Language::Portuguese.guide());
         assert_ne!(Language::Spanish.guide(), Language::Portuguese.guide());
     }
+
+    #[test]
+    fn all_guides_preserve_layout_and_lab_ids() {
+        for language in [Language::English, Language::Portuguese, Language::Spanish] {
+            let guide = language.guide().replace("\r\n", "\n");
+            let sections: Vec<_> = guide.trim_end().split("\n\n").collect();
+            assert_eq!(sections.len(), 14);
+            assert_eq!(
+                sections[2]
+                    .lines()
+                    .filter(|line| line.contains(" — "))
+                    .count(),
+                7
+            );
+            assert!(sections[3].contains("copperlid export"));
+            for (index, section) in sections[5..].iter().enumerate() {
+                let id = format!("LAB-{:02} — ", index + 1);
+                assert!(section.starts_with(&id), "missing {id}");
+                let (initial, remainder) = section.split_once("\n[EVIDENCE-B]\n").unwrap();
+                let (follow_up, debrief) = remainder.split_once("\n[DEBRIEF]\n").unwrap();
+                assert!(initial.lines().any(|line| line.starts_with("A | ")));
+                assert!(follow_up.lines().any(|line| line.starts_with("B | ")));
+                assert!(initial.lines().count() >= 4, "incomplete {id}");
+                assert!(debrief.chars().count() >= 100, "short resolution {id}");
+                assert!(!debrief.contains("[EVIDENCE-B]"));
+            }
+            for term in [
+                "lscpu",
+                "free -b",
+                "vmstat 1 4",
+                "df -B1 -l",
+                "ip -s link",
+                "sleep 120",
+                "ps -C sleep",
+                "cpu_percent=null",
+                "SOC N1",
+                "SCA",
+            ] {
+                assert!(guide.contains(term), "missing {term}");
+            }
+        }
+    }
 }
