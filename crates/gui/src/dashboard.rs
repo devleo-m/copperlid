@@ -679,6 +679,8 @@ fn guide(ui: &mut Ui) {
                     ui.label(line);
                 }
             }
+        } else if section.starts_with("LAB-") {
+            investigation_lab(ui, section);
         } else {
             panel(ui, |ui| {
                 let mut lines = section.lines();
@@ -700,6 +702,60 @@ fn guide(ui: &mut Ui) {
             });
         }
     }
+}
+
+fn investigation_lab(ui: &mut Ui, section: &str) {
+    let Some((heading, body)) = section.split_once('\n') else {
+        ui.label(section);
+        return;
+    };
+    let Some((initial, remainder)) = body.split_once("\n[EVIDENCE-B]\n") else {
+        ui.label(section);
+        return;
+    };
+    let Some((follow_up, debrief)) = remainder.split_once("\n[DEBRIEF]\n") else {
+        ui.label(section);
+        return;
+    };
+    panel(ui, |ui| {
+        egui::CollapsingHeader::new(RichText::new(heading).size(17.0).strong())
+            .default_open(false)
+            .show(ui, |ui| {
+                for line in initial.lines() {
+                    if line.starts_with("A | ") {
+                        ui.label(RichText::new(line).monospace());
+                    } else {
+                        ui.label(line);
+                    }
+                }
+                ui.add_space(8.0);
+                egui::CollapsingHeader::new(tr(
+                    "Reveal evidence B after recording your initial assessment",
+                    "Revelar evidência B após registrar sua análise inicial",
+                    "Revelar evidencia B tras registrar su análisis inicial",
+                ))
+                .default_open(false)
+                .show(ui, |ui| {
+                    for line in follow_up.lines() {
+                        if line.starts_with("B | ") {
+                            ui.label(RichText::new(line).monospace());
+                        } else {
+                            ui.label(line);
+                        }
+                    }
+                    ui.add_space(8.0);
+                    egui::CollapsingHeader::new(tr(
+                        "Review the model resolution after revising your decision",
+                        "Conferir a resolução após revisar sua decisão",
+                        "Consultar la resolución tras revisar su decisión",
+                    ))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        ui.label(debrief);
+                    });
+                });
+            });
+    });
 }
 
 fn settings(ui: &mut Ui, ctx: &egui::Context, view: &mut View) {

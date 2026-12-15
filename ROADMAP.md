@@ -83,3 +83,12 @@ PR #18 integrated the private candidate tooling. The maintainer reported 35 auto
 - [ ] Verify pinned upstream text recovery for the ten packages and the embedded fonts; retain byte hashes and upstream provenance. Do not conflate recovered texts with final legal review.
 - [ ] Verify normal quality gate and isolated Ubuntu headless CI smoke; retain the prior idle evidence and document remaining GUI/long-run limitations.
 - [ ] Review the completed notice inventory and residual RustSec warnings; explicitly approve the release artifact and source revision before distributing it. BM-014 educational work may proceed without expanding application scope.
+
+### BM-014 — Embedded educational exercises and maintenance
+
+PR #19 integrated pinned notice recovery; local evidence reported 32 Python tests passing, 11/11 pinned packages verified, 195 selected packages with zero missing notice candidates, and archive/smoke PASS. Post-merge Linux CI [49469965896](https://github.com/devleo-m/copperlid/actions/runs/49469965896) passed. Font attribution and broader redistribution review remain separate release gates; no public release is authorized.
+
+- [ ] Validate nine trilingual staged investigation cases embedded in the existing Guide page and CLI `guide`, preserving all seven metric topics, privacy guidance and machine-readable schemas.
+- [ ] Validate stable lab IDs, staged evidence and debrief structure, desktop collapse behavior and existing native/headless tests. The original introductory format was rejected in manual educational review; do not close BM-014 until the revised cases are accepted. Record maintainer content and desktop acceptance before closing BM-014.
+- [ ] Maintain the [learning index](docs/EDUCATION.md), curriculum mapping, answer rubric and safe authorized local practice. No new dependencies, collectors, database, telemetry, automatic command execution or blog work.
+- [ ] Keep BM-013 public-release approval separate. The educational milestone can be integrated while redistribution remains pending.
