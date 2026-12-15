@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod export;
 mod io_view;
 mod process_view;
 mod sample;
@@ -10,11 +11,12 @@ mod tui;
 use copperlid_collectors::NativeCollector;
 use copperlid_core::{SystemCollector, SystemInfo, processes::ProcessCollector};
 use copperlid_core::{io_metrics::VolumeCollector, metrics::MetricsCollector};
+use copperlid_presentation::{export::Format, locale::Language};
 use copperlid_presentation::{format_bytes, safe_text};
 use std::io::{self, Write};
 use std::{env, ffi::OsStr, process::ExitCode};
 
-const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU, memory, disk and network N times (1-60; default 1; Linux)\n  monitor [N] [--json]  Sample system and processes; JSON Lines optional (Linux)\n  volumes    Show selected local filesystem capacities (Linux)\n  processes [cpu|memory|pid] [QUERY]  Show up to 30 processes (Linux)\n  tree       Show process parent tree (Linux)\n  tui        Open interactive terminal dashboard (Linux)\n  --help     Show this help\n  --version  Show the application version";
+const HELP: &str = "Copperlid — Understand your machine.\n\nUsage: copperlid [COMMAND]\n\nCommands:\n  info       Show local system information (Linux)\n  sample [N] Sample CPU, memory, disk and network N times (1-60; default 1; Linux)\n  monitor [N] [--json]  Sample system and processes; JSON Lines optional (Linux)\n  volumes    Show selected local filesystem capacities (Linux)\n  processes [cpu|memory|pid] [QUERY]  Show up to 30 processes (Linux)\n  tree       Show process parent tree (Linux)\n  tui        Open interactive terminal dashboard (Linux)\n  export json|csv [N]  Export a privacy-minimized summary (1-60; Linux)\n  guide [en|pt-BR|es]  Explain metrics and privacy (all platforms)\n  --help     Show this help\n  --version  Show the application version";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -23,6 +25,8 @@ enum Command {
     Info,
     Sample(usize),
     Monitor(usize, bool),
+    Export(Format, usize),
+    Guide(Language),
     Volumes,
     Processes(process_view::Sort, Option<String>),
     Tree,
@@ -34,6 +38,14 @@ fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
         [] => Ok(Command::Help),
         [arg] if arg == OsStr::new("--help") || arg == OsStr::new("-h") => Ok(Command::Help),
         [arg] if arg == OsStr::new("--version") || arg == OsStr::new("-V") => Ok(Command::Version),
+        [arg] if arg == OsStr::new("guide") => Ok(Command::Guide(Language::default())),
+        [arg, language] if arg == OsStr::new("guide") => language
+            .to_str()
+            .and_then(Language::parse)
+            .map(Command::Guide)
+            .ok_or("invalid language; use en, pt-BR or es"),
+        [arg, format] if arg == OsStr::new("export") => parse_export(format, None),
+        [arg, format, count] if arg == OsStr::new("export") => parse_export(format, Some(count)),
         [arg] if arg == OsStr::new("info") => Ok(Command::Info),
         [arg] if arg == OsStr::new("volumes") => Ok(Command::Volumes),
         [arg] if arg == OsStr::new("tui") => Ok(Command::Tui),
@@ -74,6 +86,22 @@ fn parse_command(args: &[std::ffi::OsString]) -> Result<Command, &'static str> {
             .ok_or("sample count must be between 1 and 60; use --help"),
         _ => Err("unknown command or extra arguments; use --help"),
     }
+}
+
+fn parse_export(format: &OsStr, count: Option<&OsStr>) -> Result<Command, &'static str> {
+    let format = format
+        .to_str()
+        .and_then(Format::parse)
+        .ok_or("invalid export format; use json or csv")?;
+    let count = match count {
+        None => 1,
+        Some(value) => value
+            .to_str()
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|n| (1..=60).contains(n))
+            .ok_or("export count must be between 1 and 60")?,
+    };
+    Ok(Command::Export(format, count))
 }
 
 fn parse_monitor_count(count: &OsStr, json: bool) -> Result<Command, &'static str> {
@@ -228,6 +256,8 @@ fn run(
     match command {
         Command::Help => writeln!(out, "{HELP}"),
         Command::Version => writeln!(out, "copperlid {}", env!("CARGO_PKG_VERSION")),
+        Command::Guide(language) => write!(out, "{}", language.guide()),
+        Command::Export(format, count) => export::run(metrics, count, format, out),
         Command::Info => write_info(out, &collector.collect()?),
         Command::Sample(count) => sample::run(metrics, count, false, false, out),
         Command::Monitor(count, json) => sample::run(metrics, count, true, json, out),

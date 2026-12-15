@@ -1,0 +1,17 @@
+Copperlid — Comprende tu máquina.
+
+GUÍA RÁPIDA (Español)
+
+CPU — La utilización de CPU es la proporción del tiempo medido en los contadores que no corresponde a inactividad ni a espera de E/S, incluyendo steal. Para procesos, el 100% representa una CPU lógica; los procesos con varios hilos pueden superarlo.
+RAM — La memoria usada es el total menos la disponible. La disponible es la estimación del kernel de memoria utilizable sin recurrir a swap. RSS es la memoria residente de un proceso y puede incluir páginas compartidas; no sumes RSS para estimar memoria exclusiva.
+SWAP — Espacio utilizado por páginas de memoria fuera de la RAM física. Un uso alto, por sí solo, no demuestra presión de memoria actual; compara la actividad y la RAM disponible a lo largo del tiempo.
+ALMACENAMIENTO — Capacidad es espacio; E/S es actividad. IOPS significa operaciones de E/S por segundo, no tasa de transferencia. El espacio disponible puede excluir bloques reservados. No sumes dispositivos ni montajes superpuestos.
+RED — RX y TX son bytes recibidos y transmitidos. Las tasas incluyen tráfico local y virtual, no solo Internet. No sumes interfaces superpuestas.
+PROCESOS — El PID identifica un proceso en un momento dado y puede reutilizarse. Copperlid también comprueba el inicio en ticks. Las relaciones entre padres e hijos son aproximadas, no un registro histórico de eventos. El consumo de recursos no identifica por sí solo procesos maliciosos.
+NO DISPONIBLE — Una medición ausente no equivale a cero. Las tasas requieren una muestra anterior válida y tiempo transcurrido; no se inventan valores para rellenar huecos.
+
+EXPORTACIÓN Y PRIVACIDAD
+copperlid export json 3  — tres registros resumidos JSON Lines
+copperlid export csv 3   — una cabecera CSV y tres registros resumidos
+copperlid monitor 3 --json — JSON Lines detallado local; incluye identificadores locales
+El resumen excluye nombres, PID, UID, rutas, identificadores de interfaces y filas detalladas. Incluso las métricas agregadas pueden revelar patrones de actividad. Revisa los datos antes de compartirlos. JSON null y celdas CSV vacías significan no disponible; cero es un valor real. Redirige la salida a un archivo solo si deseas guardarla. No hay envío automático.

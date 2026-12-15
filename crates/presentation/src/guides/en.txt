@@ -1,0 +1,17 @@
+Copperlid — Understand your machine.
+
+QUICK GUIDE (English)
+
+CPU — CPU utilization is the share of measured counter time that is not idle or I/O wait, including steal. Process CPU uses one logical CPU as 100%; multithreaded processes can exceed it.
+RAM — Used memory is total minus available. Available is the kernel's estimate of memory usable without swapping. RSS is resident process memory and can include shared pages; do not sum RSS to estimate exclusive memory.
+SWAP — Space used for memory pages outside physical RAM. High usage alone does not prove current memory pressure; compare activity and available RAM over time.
+STORAGE — Capacity is space; I/O is activity. IOPS means I/O operations per second, not throughput. Available space can exclude reserved blocks. Do not sum overlapping devices or mounts.
+NETWORK — RX and TX are received and transmitted bytes. Interface rates include local and virtual traffic, not only Internet traffic. Do not sum overlapping interfaces.
+PROCESSES — PID identifies a process at a moment in time and can be reused. Copperlid also checks start ticks. Parent relationships are best effort, not a historical event log. Resource usage alone does not identify malicious processes.
+UNAVAILABLE — A missing measurement is not zero. Rate calculations require a valid baseline and elapsed time; a gap is not filled with invented values.
+
+EXPORT AND PRIVACY
+copperlid export json 3  — three summary JSON Lines records
+copperlid export csv 3   — one CSV header and three summary records
+copperlid monitor 3 --json — detailed local JSON Lines; includes local identifiers
+The summary excludes names, PIDs, UIDs, paths, interface identifiers and detailed rows. Even aggregate metrics can reveal workload patterns. Review exports before sharing. JSON null and empty CSV cells mean unavailable; zero is a real value. Redirect stdout to a file only when you want to save it. No automatic upload.

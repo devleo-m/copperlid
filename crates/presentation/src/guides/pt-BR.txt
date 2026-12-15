@@ -1,0 +1,17 @@
+Copperlid — Entenda sua máquina.
+
+GUIA RÁPIDO (Português brasileiro)
+
+CPU — A utilização da CPU é a parcela do tempo medido nos contadores que não é ociosa nem de espera de E/S, incluindo steal. Para processos, 100% representa uma CPU lógica; processos com várias threads podem ultrapassar esse valor.
+RAM — A memória usada é o total menos a disponível. A disponível é a estimativa do kernel de memória utilizável sem recorrer à swap. RSS é a memória residente de um processo e pode incluir páginas compartilhadas; não some RSS para estimar memória exclusiva.
+SWAP — Espaço usado por páginas de memória fora da RAM física. Uso elevado, sozinho, não comprova pressão de memória atual; compare a atividade e a RAM disponível ao longo do tempo.
+ARMAZENAMENTO — Capacidade é espaço; E/S é atividade. IOPS significa operações de E/S por segundo, não taxa de transferência. O espaço disponível pode excluir blocos reservados. Não some dispositivos ou montagens sobrepostos.
+REDE — RX e TX são bytes recebidos e transmitidos. As taxas incluem tráfego local e virtual, não apenas Internet. Não some interfaces sobrepostas.
+PROCESSOS — O PID identifica um processo em determinado momento e pode ser reutilizado. Copperlid também verifica o instante de início em ticks. Relações entre pais e filhos são aproximadas, não um histórico de eventos. Consumo de recursos não identifica, sozinho, processos maliciosos.
+INDISPONÍVEL — Uma medida ausente não é zero. Taxas exigem uma amostra anterior válida e tempo decorrido; lacunas não são preenchidas com valores inventados.
+
+EXPORTAÇÃO E PRIVACIDADE
+copperlid export json 3  — três registros resumidos JSON Lines
+copperlid export csv 3   — um cabeçalho CSV e três registros resumidos
+copperlid monitor 3 --json — JSON Lines detalhado local; inclui identificadores locais
+O resumo exclui nomes, PID, UID, caminhos, identificadores de interfaces e linhas detalhadas. Mesmo métricas agregadas podem revelar padrões de atividade. Revise os dados antes de compartilhá-los. JSON null e células CSV vazias significam indisponível; zero é um valor real. Redirecione a saída para um arquivo somente quando desejar salvá-la. Não há envio automático.
