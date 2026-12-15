@@ -20,12 +20,161 @@ import tarfile
 import tempfile
 import termios
 import threading
+import urllib.request
 from datetime import datetime, timezone
 
 import copperlid_quality as quality
 
 LABEL = 'PRIVATE RELEASE CANDIDATE — NOT APPROVED FOR REDISTRIBUTION'
 LIMIT = 512 * 1024
+
+# Exact Git tree entries from the package VCS revisions, not moving branches.
+# Only these text files may be fetched. Git blob IDs and sizes were checked
+# against the upstream trees; SHA-256 of the received bytes is also inventoried.
+EGUI_REV = '1669e52a7ccfc3489c1b0999b9ed48894a0b3887'
+EGUI_ROOT = (
+    ('LICENSE-MIT', 1092, '673ea5f0505d6fa65c6a2b6a753c93b8e19d11b9'),
+    ('LICENSE-APACHE', 10850, '11069edd79019f7dafbe3138841cf289209270dd'),
+)
+FONT_PREFIX = 'crates/epaint_default_fonts/fonts/'
+FONT_TEXTS = tuple((FONT_PREFIX + name, size, sha) for name, size, sha in (
+    ('Hack-Regular.txt', 3734, 'b0ec74488ab8a68acc95060414c7790a44a27172'),
+    ('OFL.txt', 4301, 'd952d62c065f3f35fb83a173496e90b21525aef3'),
+    ('UFL.txt', 4673, 'ae78a8f94eae372cb1ca4e14b67244342fce604e'),
+    ('emoji-icon-font-mit-license.txt', 1069, '99016e120b21a6c77e3388d415968eaf6b504b4a'),
+))
+FONT_BINARIES = (
+    ('Hack-Regular.ttf', 309408, '92a90cb06e0535afa79f6cba26ceece15a7f7959'),
+    ('NotoEmoji-Regular.ttf', 418804, '19b7badf4afe64dae28cd64fc506b95291bb8b03'),
+    ('Ubuntu-Light.ttf', 361676, '0e9f90d7cb13b3c816150ceae52bce1c91375e11'),
+    ('emoji-icon-font.ttf', 317864, '806408328a74c59c8e728eeb0d4fa9ed4c84bd2f'),
+)
+UPSTREAM = {
+    (name, '0.31.1'): ('emilk/egui', EGUI_REV, EGUI_ROOT)
+    for name in ('ecolor', 'eframe', 'egui', 'egui-winit', 'egui_glow', 'emath', 'epaint')
+}
+UPSTREAM.update({
+    ('epaint_default_fonts', '0.31.1'): ('emilk/egui', EGUI_REV, EGUI_ROOT + FONT_TEXTS),
+    ('gl_generator', '0.14.0'): ('rust-windowing/gl-rs', 'ea503e8d5fb6d73c6030e6191ce738cd3bf3433e',
+                                (('LICENSE', 11358, 'd645695673349e3947e8e5ae42332d0ac3164cd7'),)),
+    ('khronos_api', '3.1.0'): ('rust-windowing/gl-rs', 'f150967b1c44ae888e6676f93f639ebc82771bdc',
+                               (('LICENSE', 11358, 'd645695673349e3947e8e5ae42332d0ac3164cd7'),)),
+    ('profiling', '1.0.18'): ('aclysma/profiling', '8271551172eb6fa4cba47369aedd93790c623df9', (
+        ('LICENSE-MIT', 1093, '6a84e059ad8b43e03c2b06bc2af4dc1d8442808d'),
+        ('LICENSE-APACHE', 10818, '139dce95d473c201a8561ef17536314d8b8cda65'),
+    )),
+})
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError('redirect rejected for pinned upstream text')
+
+
+def check_blob(data, size, blob):
+    # SHA-1 is Git's upstream object identity, not a standalone security claim.
+    actual = hashlib.sha1(f'blob {len(data)}\0'.encode() + data, usedforsecurity=False).hexdigest()
+    if len(data) != size or actual != blob:
+        raise ValueError('pinned upstream blob does not match size and Git identity')
+    return data
+
+
+def fetch_text(repo, revision, pin, cache):
+    path, size, blob = pin
+    url = f'https://raw.githubusercontent.com/{repo}/{revision}/{path}'
+    if url not in cache:
+        request = urllib.request.Request(url, headers={'User-Agent': 'Copperlid-notice-review/0.1', 'Accept-Encoding': 'identity'})
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=25) as response:
+            if response.geturl() != url:
+                raise ValueError('unexpected upstream URL')
+            data = check_blob(response.read(size + 1), size, blob)
+        data.decode('utf-8', errors='strict')
+        cache[url] = data
+    return check_blob(cache[url], size, blob), url
+
+
+def font_names(data):
+    # Read only the bounded TrueType name table, never execute or render fonts.
+    if len(data) < 12 or data[:4] != b'\x00\x01\x00\x00':
+        raise ValueError('unexpected TrueType header')
+    count = struct.unpack_from('>H', data, 4)[0]
+    if count > 128 or 12 + count * 16 > len(data):
+        raise ValueError('invalid TrueType directory')
+    names = None
+    for i in range(count):
+        tag, _, offset, length = struct.unpack_from('>4sIII', data, 12 + i * 16)
+        if tag == b'name':
+            if names is not None or length < 6 or offset + length > len(data):
+                raise ValueError('invalid TrueType name table')
+            names = data[offset:offset + length]
+    if names is None:
+        raise ValueError('font name table missing')
+    fmt, count, start = struct.unpack_from('>HHH', names)
+    if fmt not in (0, 1) or count > 4096 or 6 + count * 12 > start or start > len(names):
+        raise ValueError('invalid TrueType name records')
+    fields = {0: 'copyright', 1: 'family', 6: 'postscript_name', 13: 'license_description', 14: 'license_url'}
+    result = {}
+    for i in range(count):
+        platform_id, encoding, _, name_id, length, offset = struct.unpack_from('>HHHHHH', names, 6 + i * 12)
+        if name_id not in fields:
+            continue
+        if start + offset + length > len(names):
+            raise ValueError('TrueType string outside name table')
+        if platform_id == 0 or (platform_id == 3 and encoding in (0, 1, 10)):
+            codec = 'utf-16-be'
+        elif platform_id == 1 and encoding == 0:
+            codec = 'mac_roman'
+        else:
+            continue
+        value = names[start + offset:start + offset + length].decode(codec, errors='strict').strip('\x00 \r\n')
+        if value:
+            result.setdefault(fields[name_id], set()).add(value)
+    # Name ID 0 is optional for recovery purposes. Missing or unsupported
+    # embedded attribution is reported separately, never invented.
+    return {key: sorted(values) for key, values in sorted(result.items())}
+
+
+def recover_notices(package, root, row, cache):
+    identity = (package['name'], package['version'])
+    upstream_repo, revision, pins = UPSTREAM[identity]
+    if package.get('source') != 'registry+https://github.com/rust-lang/crates.io-index':
+        raise ValueError('unexpected package registry for pinned recovery')
+    if row.get('vcs', {}).get('git', {}).get('sha1') != revision:
+        raise ValueError('package VCS identity differs from pinned upstream revision')
+    recovered = []
+    for pin in pins:
+        path, size, blob = pin
+        # Reuse verified font notice bytes from the local crate when present.
+        local = root / 'fonts' / Path(path).name if path.startswith(FONT_PREFIX) else None
+        url = f'https://raw.githubusercontent.com/{upstream_repo}/{revision}/{path}'
+        if local is not None and local.is_file():
+            if not local.resolve().is_relative_to(root):
+                raise ValueError('font notice escapes crate')
+            data = check_blob(regular(local, LIMIT), size, blob)
+            data.decode('utf-8', errors='strict')
+        else:
+            data, url = fetch_text(upstream_repo, revision, pin, cache)
+        recovered.append((path, data, {'upstream_url': url, 'git_blob': blob, 'upstream_revision': revision}))
+    if identity[0] == 'epaint_default_fonts':
+        metadata = []
+        for name, size, blob in FONT_BINARIES:
+            local = root / 'fonts' / name
+            if not local.resolve().is_relative_to(root):
+                raise ValueError('font binary escapes crate')
+            try:
+                data = check_blob(regular(local, LIMIT), size, blob)
+                names = font_names(data)
+            except (OSError, ValueError, struct.error) as error:
+                raise ValueError(f'{name}: {error}') from error
+            metadata.append({'font': name, 'git_blob': blob, 'sha256': digest(data), 'names': names,
+                             'embedded_copyright': 'found' if names.get('copyright') else 'not found by reader'})
+        text = (json.dumps(metadata, indent=2, ensure_ascii=True) + '\n').encode()
+        recovered.append(('font-name-metadata.json', text, {
+            'derived_from_verified_font_name_tables': True, 'upstream_revision': revision,
+            'font_attribution': [{'font': item['font'], 'embedded_copyright': item['embedded_copyright']}
+                                 for item in metadata],
+        }))
+    return recovered
 
 
 def digest(data):
@@ -51,8 +200,9 @@ def safe_name(name):
     return name
 
 
-def notice_files(packages):
+def notice_files(packages, recover=False):
     files, missing, rows = {}, [], []
+    cache = {}
     total = 0
     for package in packages:
         if not package.get('source'):
@@ -68,8 +218,6 @@ def notice_files(packages):
             vcs = root / '.cargo_vcs_info.json'
             if vcs.exists():
                 row['vcs'] = json.loads(regular(vcs, 65536))
-            if not paths:
-                raise ValueError('no candidate text found')
             for path in paths:
                 if not path.resolve().is_relative_to(root):
                     raise ValueError('notice escapes package')
@@ -82,7 +230,20 @@ def notice_files(packages):
                     raise ValueError('duplicate notice path')
                 files[rel] = (data, 0o644)
                 row['files'].append({'path': rel, 'sha256': digest(data)})
-        except (OSError, ValueError, TypeError) as error:
+            if recover and (name, version) in UPSTREAM:
+                for path, data, source in recover_notices(package, root, row, cache):
+                    total += len(data)
+                    if total > 24 * 1024 * 1024:
+                        raise ValueError('notice collection exceeds limit')
+                    rel = safe_name(f'THIRD-PARTY-CANDIDATES/{key}/upstream/{path}')
+                    if rel in files:
+                        raise ValueError('duplicate upstream notice path')
+                    files[rel] = (data, 0o644)
+                    row['files'].append({'path': rel, 'sha256': digest(data), **source})
+                row['pinned_recovery_complete'] = True
+            if not row['files']:
+                raise ValueError('no candidate text found')
+        except (OSError, ValueError, TypeError, KeyError, struct.error) as error:
             missing.append(f'{key}: {error}')
         rows.append(row)
     if not rows:
@@ -209,6 +370,8 @@ def interface_sample(directory, kind, duration):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--audit', action='store_true', help='Allow RustSec database network refresh')
+    parser.add_argument('--recover-notices', action='store_true', help='Fetch only pinned upstream license texts and verify embedded font notices')
+    parser.add_argument('--skip-interface-measurements', action='store_true', help='Do not repeat interface measurements; retain earlier evidence separately')
     parser.add_argument('--duration', type=int, default=120, help='Seconds per interface, 5–1800')
     args = parser.parse_args()
     if not 5 <= args.duration <= 1800:
@@ -251,11 +414,29 @@ def main():
                                '-p', 'copperlid-cli', '-p', 'copperlid-gui', '--edges', 'normal,build',
                                '--prefix', 'none', '--format', '{p}', timeout=90)
         packages = quality.linux_packages(tree, metadata['packages'])
-        notices, rows, missing = notice_files(packages)
+        notices, rows, missing = notice_files(packages, recover=args.recover_notices)
         files.update(notices)
         files['NOTICE-INVENTORY.json'] = ((json.dumps({'packages': rows, 'missing': missing}, indent=2) + '\n').encode(), 0o644)
+        if (repo / 'docs/RELEASE-0.1.0.md').is_file():
+            files['RELEASE-REVIEW.md'] = (regular(repo / 'docs/RELEASE-0.1.0.md', LIMIT), 0o644)
         files['PRIVATE-CANDIDATE.txt'] = ((LABEL + '\nIncludes unreviewed license candidates, not final redistribution notices.\nDo not upload or distribute.\n').encode(), 0o644)
         record('Redistribution candidates', 'PENDING', f'{len(rows)} selected external packages; {len(notices)} candidate files; {len(missing)} require extra review.\n' + '\n'.join(missing))
+        if args.recover_notices:
+            completed = {(r['package'], r['version']) for r in rows if r.get('pinned_recovery_complete')}
+            unresolved = sorted(set(UPSTREAM) - completed)
+            record('Pinned upstream notice recovery', 'FAIL' if missing or unresolved else 'PASS',
+                   f'{len(completed)}/{len(UPSTREAM)} pinned packages verified.\n' +
+                   '\n'.join(f'{name} {version}: verified' for name, version in sorted(completed)) +
+                   ('\nUnresolved: ' + str(unresolved) if unresolved else '') +
+                   '\nThis is text recovery, not a license compliance determination.')
+        if args.recover_notices:
+            font_review = [item for row in rows for entry in row['files']
+                           for item in entry.get('font_attribution', [])]
+            record('Font attribution review', 'PENDING',
+                   ('\n'.join(f"{item['font']}: embedded copyright {item['embedded_copyright']}"
+                              for item in font_review) if font_review else 'Verified font metadata unavailable.') +
+                   '\nRecovery of verified bytes is separate from attribution approval. Review accompanying '
+                   'license texts and resolve missing copyright notices from authoritative sources before distribution.')
         # Keep exact upstream repository and package VCS provenance outside the giant text report.
         provenance = [{'package': r['package'], 'version': r['version'], 'repository': r['repository'], 'vcs': r.get('vcs')} for r in rows if not r['files']]
         record('Missing notice provenance', 'PENDING', json.dumps(provenance, indent=2))
@@ -274,12 +455,15 @@ def main():
             verify_extract(archive, files, extracted)
             record('Extracted package smoke', 'PASS', smoke(extracted, version))
             record('Native ELF review', 'PENDING', quality.native_links(repo, (extracted / 'bin/copperlid', extracted / 'bin/copperlid-gui')))
-            for kind in ('tui', 'gui'):
-                print(f'Measuring test-owned {kind.upper()} for {args.duration} seconds; no manual PID needed.', flush=True)
-                try:
-                    record(kind.upper() + ' idle sample', 'PASS', interface_sample(extracted, kind, args.duration))
-                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-                    record(kind.upper() + ' idle sample', 'PENDING', str(error))
+            if args.skip_interface_measurements:
+                record('Interface measurements', 'PENDING', 'Not repeated: see BM-013 evidence for previous idle samples; normal GUI exit and longer stability remain unverified.')
+            else:
+                for kind in ('tui', 'gui'):
+                    print(f'Measuring test-owned {kind.upper()} for {args.duration} seconds; no manual PID needed.', flush=True)
+                    try:
+                        record(kind.upper() + ' idle sample', 'PASS', interface_sample(extracted, kind, args.duration))
+                    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                        record(kind.upper() + ' idle sample', 'PENDING', str(error))
         if args.audit:
             try:
                 status, detail = quality.advisory(repo)
