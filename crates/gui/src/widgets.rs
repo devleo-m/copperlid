@@ -17,26 +17,23 @@ pub fn apply_theme(ctx: &egui::Context, dark: bool) {
         Color32::from_rgb(242, 245, 247)
     };
     style.visuals.window_fill = if dark {
-        Color32::from_rgb(36, 44, 52)
+        Color32::from_rgb(28, 36, 44)
     } else {
         Color32::WHITE
     };
-    style.visuals.override_text_color = Some(if dark {
-        Color32::from_rgb(233, 237, 242)
-    } else {
-        Color32::from_rgb(25, 35, 40)
-    });
+    // Preserve egui's distinct normal, weak, disabled and selected foregrounds.
+    style.visuals.override_text_color = None;
     style.visuals.selection.bg_fill = if dark {
         Color32::from_rgb(36, 79, 63)
     } else {
         Color32::from_rgb(193, 233, 213)
     };
-    style.spacing.item_spacing = vec2(10.0, 10.0);
+    style.spacing.item_spacing = vec2(12.0, 10.0);
     style.spacing.interact_size = vec2(40.0, 30.0);
     for (kind, size) in [
-        (egui::TextStyle::Body, 15.0),
+        (egui::TextStyle::Body, 16.0),
         (egui::TextStyle::Button, 15.0),
-        (egui::TextStyle::Small, 12.5),
+        (egui::TextStyle::Small, 13.0),
         (egui::TextStyle::Heading, 21.0),
     ] {
         style
@@ -48,7 +45,12 @@ pub fn apply_theme(ctx: &egui::Context, dark: bool) {
     } else {
         Color32::from_rgb(73, 90, 104)
     };
-    style.visuals.widgets.noninteractive.fg_stroke.color = muted;
+    style.visuals.widgets.noninteractive.fg_stroke.color = if dark {
+        Color32::from_rgb(233, 237, 242)
+    } else {
+        Color32::from_rgb(25, 35, 40)
+    };
+    style.visuals.widgets.noninteractive.bg_stroke.color = muted.gamma_multiply(0.42);
     let (inactive, hover, active) = if dark {
         (
             Color32::from_rgb(36, 44, 52),
@@ -70,6 +72,12 @@ pub fn apply_theme(ctx: &egui::Context, dark: bool) {
         widget.bg_fill = color;
         widget.weak_bg_fill = color;
         widget.corner_radius = egui::CornerRadius::same(8);
+        widget.bg_stroke = Stroke::new(1.0_f32, muted.gamma_multiply(0.65));
+        widget.fg_stroke.color = if dark {
+            Color32::from_rgb(233, 237, 242)
+        } else {
+            Color32::from_rgb(25, 35, 40)
+        };
     }
     style.spacing.button_padding = vec2(12.0, 8.0);
     ctx.set_style(style);
@@ -157,21 +165,122 @@ pub fn gauge(ui: &mut Ui, value: Option<f64>) {
     }
 }
 
-/// Help is available by hover or by activating the native focusable button.
+/// Draw a real information symbol. The native button supplies pointer and keyboard input.
 pub fn help(ui: &mut Ui, explanation: &str) {
-    let response = ui.small_button("i").on_hover_text(explanation);
-    let id = response.id.with("explanation");
-    let mut expanded = ui
-        .ctx()
-        .data_mut(|d| d.get_temp::<bool>(id))
-        .unwrap_or(false);
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().interact_size = vec2(26.0, 26.0);
+            ui.spacing_mut().button_padding = vec2(0.0, 0.0);
+            ui.add_sized([26.0, 26.0], egui::Button::new("").frame(false))
+        })
+        .inner;
+    let color = if response.hovered() || response.has_focus() {
+        accent(ui)
+    } else {
+        ui.visuals().text_color()
+    };
+    let center = response.rect.center();
+    let painter = ui.painter();
+    painter.circle_stroke(center, 8.0, Stroke::new(1.4_f32, color));
+    painter.circle_filled(center + vec2(0.0, -3.5), 1.1, color);
+    painter.line_segment(
+        [center + vec2(0.0, -0.5), center + vec2(0.0, 4.0)],
+        Stroke::new(1.6_f32, color),
+    );
     if response.clicked() {
-        expanded = !expanded;
-        ui.ctx().data_mut(|d| d.insert_temp(id, expanded));
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(egui::Id::new("metric-help-text"), explanation.to_owned())
+        });
     }
-    if expanded {
+    response.on_hover_ui(|ui| {
+        ui.set_max_width(320.0);
         ui.label(explanation);
+    });
+}
+
+/// One help window at a time; activating an icon never reflows the underlying page.
+pub fn help_window(ctx: &egui::Context) {
+    let id = egui::Id::new("metric-help-text");
+    let text = ctx
+        .data_mut(|data| data.get_temp::<String>(id))
+        .unwrap_or_default();
+    if text.is_empty() {
+        return;
     }
+    let mut open = true;
+    egui::Window::new(tr(
+        "About this metric",
+        "Sobre esta métrica",
+        "Sobre esta métrica",
+    ))
+    .id(id.with("window"))
+    .open(&mut open)
+    .collapsible(false)
+    .default_width(380.0)
+    .show(ctx, |ui| {
+        ui.label(text);
+    });
+    if !open {
+        ctx.data_mut(|data| data.insert_temp(id, String::new()));
+    }
+}
+
+/// Icon-only sidebar control with a visible focus/hover target.
+pub fn sidebar_toggle(ui: &mut Ui, collapsed: bool) -> bool {
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().interact_size = vec2(30.0, 30.0);
+            ui.spacing_mut().button_padding = vec2(0.0, 0.0);
+            ui.add_sized([30.0, 30.0], egui::Button::new("").frame(false))
+        })
+        .inner;
+    let color = if response.hovered() || response.has_focus() {
+        accent(ui)
+    } else {
+        ui.visuals().text_color()
+    };
+    let c = response.rect.center();
+    let painter = ui.painter();
+    let outline = egui::Rect::from_center_size(c, vec2(19.0, 16.0));
+    let stroke = Stroke::new(1.5_f32, color);
+    painter.rect_stroke(
+        outline,
+        egui::CornerRadius::same(2),
+        stroke,
+        egui::StrokeKind::Inside,
+    );
+    painter.line_segment([c + vec2(-3.0, -7.0), c + vec2(-3.0, 7.0)], stroke);
+    let direction = if collapsed { 1.0 } else { -1.0 };
+    let x = c.x + 3.0;
+    painter.line_segment(
+        [
+            pos2(x - direction * 2.0, c.y - 3.0),
+            pos2(x + direction * 1.0, c.y),
+        ],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            pos2(x + direction * 1.0, c.y),
+            pos2(x - direction * 2.0, c.y + 3.0),
+        ],
+        stroke,
+    );
+    response
+        .on_hover_text(if collapsed {
+            tr("Expand sidebar", "Expandir menu", "Expandir menú")
+        } else {
+            tr("Collapse sidebar", "Recolher menu", "Contraer menú")
+        })
+        .clicked()
+}
+
+/// A header is one table cell, with contextual help attached to that cell.
+pub fn column_help(ui: &mut Ui, label: &str, explanation: &str) {
+    ui.horizontal(|ui| {
+        ui.strong(label);
+        help(ui, explanation);
+    });
 }
 
 pub fn heading_help(ui: &mut Ui, title: &str, explanation: &str) {

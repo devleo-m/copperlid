@@ -22,13 +22,13 @@ The goal is a free, offline, read-only system monitor and learning tool, with CL
   - [x] **BM-009-A:** strict-allowlist numeric summary export and trilingual educational guide. 91 tests passed in Linux/Windows CI; integrated.
   - [x] **BM-009-B:** desktop language control, translated pages and guide, explicit summary clipboard export, branch Markdown validation report. 94 local tests and post-merge Linux/Windows CI passed; integrated. Visual refinements remain open.
   - [ ] **BM-009-C:** full CLI and TUI localization and cross-interface visual validation. Preserve machine-readable schemas and privacy defaults.
-- [ ] **Desktop UX revision (UX-001–007):** first integrated pass prepared after maintainer screenshot review; all seven IDs remain open until relevant acceptance evidence is recorded.
+- [ ] **Desktop UX revision (UX-001–007):** PR #12 merged but rejected in visual review and failed Linux/Windows Clippy. R2 is prepared against that merge; all seven IDs remain open until CI and manual acceptance.
   - [ ] **UX-001:** approved logo and window icon, original line icons, typography and button styles.
   - [ ] **UX-002:** grouped collapsible navigation and session Settings.
   - [ ] **UX-003:** overview cards and time/percentage chart axes; actual observation hover.
   - [ ] **UX-004:** CPU, RAM, swap, storage and network readability; further per-page design review.
   - [ ] **UX-005:** labeled process table, metric help and process tree interpretation; further layout review.
-  - [ ] **UX-006:** trilingual hover/expand educational help; review language and coverage.
+  - [ ] **UX-006:** trilingual hover help and separate activation window; review language and coverage.
   - [ ] **UX-007:** prominent summary export, explicit save without overwrite, keyboard and contrast review; native file chooser and comprehensive accessibility verification remain open.
 - [ ] **BM-010 — Windows collector:** native inventory and metrics; document platform differences and validate on Windows.
 - [ ] **BM-011 — Windows interface parity:** CLI/TUI/GUI smoke tests, standard accounts, Unicode, paths and display scaling.

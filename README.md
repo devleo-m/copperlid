@@ -28,7 +28,7 @@ Copperlid is an open-source educational system monitoring tool being built in Ru
 | BM-008 — GUI | Automated validation passed; visual acceptance and benchmarks pending |
 | BM-009-A — Summary export and educational guide | CI validated |
 | BM-009-B — Desktop localization | Integrated; 94 local tests; Linux/Windows post-merge CI passed |
-| UX-001–007 — Desktop visual refinement | First integrated implementation prepared; visual and automated acceptance pending |
+| UX-001–007 — Desktop visual refinement | PR #12 integrated, first visual pass rejected and CI failed; R2 prepared, validation pending |
 | BM-009-C–BM-014 | Planned |
 
 ### What works today
@@ -186,17 +186,21 @@ Start `copperlid-gui --lang pt-BR`, `--lang es`, or `--lang en`; switch the sess
 BM-009-A passed 91 tests on Linux and Windows in post-merge CI ([PR #10](https://github.com/devleo-m/copperlid/pull/10), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49443236875), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49443255173)). The previous local report was not retained.
 
 
-### Desktop UX refinement (prepared)
+### Desktop UX refinement (R2 prepared)
 
 - Uses raster derivatives of the approved brand SVGs for light/dark navigation and the native window icon. Original SVGs remain unchanged. Nine original line icons are embedded and loaded once per desktop view.
 - Collapsible navigation, grouped pages, a dedicated Settings page and larger typography with clearer interactive states. Settings remain session-only.
-- Educational information buttons on key metrics and process fields: hover for help, activate with mouse or keyboard to expand. All new explanatory text is available in English, Portuguese and Spanish.
+- Educational information buttons on key metrics and process fields: hover for help; activate to open a separate help window without expanding the layout. All new explanatory text is available in English, Portuguese and Spanish.
 - CPU, RAM and swap charts have percentage axes, measured elapsed time, distinct colors and nearest-observation hover inspection. Missing samples remain gaps; chart time is relative to the latest retained observation, including while paused.
 - Overview process activity uses labeled columns. Storage and network pages distinguish capacity, operations and throughput. The same process identity and collectors are retained.
-- Export is accessible near the header on metric pages. Choose CSV (spreadsheet) or JSON Lines (structured data), copy or type an absolute path in an existing folder and save. File creation is explicit, runs on a worker, and never overwrites an existing destination. A failed write may leave a partial new file; no automatic upload. Review exports before sharing.
+- Export is accessible near the Overview header. Choose CSV (spreadsheet) or JSON Lines (structured data), copy or type an absolute path in an existing folder and save. File creation is explicit, runs on a worker, and never overwrites an existing destination. A failed write may leave a partial new file; no automatic upload. Review exports before sharing.
 - No new Cargo dependencies. Full visual quality, keyboard/focus behavior, layout at different scales, native icon behavior and file export need manual acceptance. A native file chooser, complete accessibility verification, animation and TUI redesign are follow-ups, not claims of completion.
 
 BM-009-B evidence: [PR #11](https://github.com/devleo-m/copperlid/pull/11), [post-merge CI](https://github.com/devleo-m/copperlid/actions/runs/49449713582) passed on Linux and Windows; 94 local tests and 30 local automated checks passed. Maintainer review of four desktop screenshots identified the UI redesign priorities.
+
+The first UX pass was merged in [PR #12](https://github.com/devleo-m/copperlid/pull/12). The maintainer rejected the design after reviewing seven screenshots; [post-merge CI](https://github.com/devleo-m/copperlid/actions/runs/49453629921) failed on both platforms because of the `chunks_exact_to_as_chunks` lint. R2 changes the icon controls to drawn symbols, moves field help into table headers, reduces repeated controls, organizes the educational guide by expandable topic, groups settings, queries volume capacity on entry to Storage, uses a compact CPU grid and presents active network interfaces in a table with an explicit all-states filter. Device/interface counts and identifiers are never inferred. No new dependencies. This revision has not yet been compiled or reviewed visually.
+
+Design references: [GNOME HIG](https://developer.gnome.org/hig/), [Plasma System Monitor](https://apps.kde.org/plasma-systemmonitor/), [Microsoft Task Manager documentation](https://learn.microsoft.com/en-us/troubleshoot/windows-server/support-tools/support-tools-task-manager). Patterns inform layout; no external assets or code are imported.
 
 ## Next milestone
 
