@@ -18,10 +18,10 @@ The goal is a free, offline, read-only system monitor and learning tool, with CL
 - [x] **BM-007 — TUI:** overview, CPU, memory, processes, tree, disk I/O and network; functional prototype accepted and CI passed. Filesystem capacity stays in the finite CLI command.
   - [ ] Proposed **BM-007-R1 — TUI visual refinement:** improve hierarchy, spacing, navigation, chart readability and visual consistency with the desktop after the first release. Preserve the validated collectors and engine; visual acceptance remains open.
 - [x] **BM-008 — GUI:** desktop functional prototype; 83 local tests, strict quality gate and PR/development/master CI passed. Full manual interaction, aesthetics and performance review remain open; Windows native collection is deferred to BM-010/011 after V1.
-- [ ] **BM-009 — Export and localization:** explicit JSON/CSV export, privacy redaction, PT-BR/EN/ES interface and educational help.
+- [x] **BM-009 — Export and localization:** explicit JSON/CSV export, privacy redaction, PT-BR/EN/ES interface and educational help.
   - [x] **BM-009-A:** strict-allowlist numeric summary export and trilingual educational guide. 91 tests passed in Linux/Windows CI; integrated.
   - [x] **BM-009-B:** desktop language control, translated pages and guide, explicit summary clipboard export, branch Markdown validation report. 94 local tests and post-merge Linux/Windows CI passed; integrated. Visual refinements remain open.
-  - [ ] **BM-009-C:** CLI/TUI locale flag, session language cycle and translated human-readable labels. Implementation prepared; Linux validation pending. Preserve machine-readable schemas and privacy defaults.
+  - [x] **BM-009-C:** CLI/TUI locale flag, session language cycle and translated human-readable labels. PR #14 passed 102 Linux Rust tests and post-merge CI; maintainer confirmed languages manually. Machine-readable schemas and privacy defaults retained.
 - [ ] **Desktop UX revision (UX-001–007):** PR #12 failed Clippy and visual review; PR #13 corrected Clippy and delivered R2. Local Linux: 98 tests and 30 checks passed; post-merge Linux CI passed; Windows failed educational-topic parsing. Maintainer accepted the functional prototype; further aesthetic polish is deferred. Remaining UX IDs track future refinement, not a release blocker.
   - [ ] **UX-001:** approved logo and window icon, original line icons, typography and button styles.
   - [ ] **UX-002:** grouped collapsible navigation and session Settings.
@@ -30,7 +30,7 @@ The goal is a free, offline, read-only system monitor and learning tool, with CL
   - [ ] **UX-005:** labeled process table, metric help and process tree interpretation; further layout review.
   - [ ] **UX-006:** trilingual hover help and separate activation window; review language and coverage.
   - [ ] **UX-007:** prominent summary export, explicit save without overwrite, keyboard and contrast review; native file chooser and comprehensive accessibility verification remain open.
-- [ ] **BM-012 — Quality and security:** regression tests, dependency/license review, privacy checks, performance measurements and QA.
+- [ ] **BM-012 — Quality and security:** regression tests, dependency/license review, privacy checks, performance measurements and QA. Local evidence tooling delivered for review; real baseline, RustSec findings, license/notice decisions, interactive measurements and long-run stability remain pending. Resolve blocking findings before BM-013.
 - [ ] **BM-013 — Release:** native portable Linux packages, SHA-256 checksums, clean-machine testing and GitHub Releases.
 - [ ] **BM-014 — Education and maintenance:** reviewed guides, reproducible exercises and release documentation; blog publication only if available.
 
@@ -50,3 +50,5 @@ GPU/temperature/SMART, local connections and logs, file integrity and explainabl
 BM-009-A passed 91 tests on Linux and Windows in post-merge CI ([PR #10](https://github.com/devleo-m/copperlid/pull/10), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49443236875), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49443255173)). The previous local report was not retained.
 
 BM-009-B: [PR #11](https://github.com/devleo-m/copperlid/pull/11), [development CI](https://github.com/devleo-m/copperlid/actions/runs/49449713582) passed on both platforms. Local validation: 94 tests, 30 checks, no failures.
+
+BM-009-C: [PR #14](https://github.com/devleo-m/copperlid/pull/14), [PR CI](https://github.com/devleo-m/copperlid/actions/runs/49458061658) and [development CI](https://github.com/devleo-m/copperlid/actions/runs/49458191143) passed on Linux. Windows is deferred; the previous Windows CI failure is retained as historical evidence, not a successful Windows validation.
